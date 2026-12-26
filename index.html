@@ -2503,7 +2503,7 @@ const TT = (function () {
   const api = { ready: false, busy: false, open: false, aabb: null }
 
   /* ── 1. Стол: положение в мире и геометрия ─────────────────────────────── */
-  const T = { x: 3.35, y: 11.05, top: 0.760, long: 2.74, wide: 1.525, net: 0.1525 }
+  const T = { x: -7.90, y: 5.80, top: 0.760, long: 2.74, wide: 1.525, net: 0.1525 }
   const L = T.long * 500, W = T.wide * 500, H = T.top * 1000   // половина длины, половина ширины, высота в мм
   const parts = []      // [cx,cy,cz, sx,sy,sz, r,g,b]
   const tris = []       // [ax,ay,az, bx,by,bz, cx,cy,cz, r,g,b]
@@ -2530,7 +2530,7 @@ const TT = (function () {
   box(0, 0, H + T.net * 500, 4, W * 2 + 24, T.net * 1000, DARK)     // сетка
   box(0, 0, H + T.net * 1000, 7, W * 2 + 24, 14, WHITE)             // белая кромка
   for (const s of [-1, 1]) box(0, s * (W + 16), H + T.net * 500, 12, 12, T.net * 1000 + 20, STEEL)
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) box(sx * (L - 210), sy * (W - 230), H / 2, 44, 44, H - 28, STEEL)
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) box(sx * (L - 210), sy * (W - 230), H / 2, 44, 44, H, STEEL)
   for (const sy of [-1, 1]) box(0, sy * (W - 230), 190, L * 2 - 380, 26, 26, STEEL)
   box(0, 0, 240, L * 2 - 520, 26, 22, STEEL)                   // стяжка
   for (const [px, py, c] of [[L - 520, W - 430, RED], [-L + 480, -W + 400, DARK]]) {
@@ -2541,7 +2541,8 @@ const TT = (function () {
 
   /* Упакованные вершины: позиция (мм, int16), цвет (rgba, uint8),
      нормаль (int8), uv (int16) — тот же формат, что у сцены прогулки. */
-  function build() {
+  function build(ground) {
+    const g0 = (ground || 0) * 1000
     const v = []      // [x,y,z, r,g,b,a, nx,ny,nz]
     const vert = (x, y, z, n, c) => v.push([x, y, z, c[0], c[1], c[2], 0, n[0], n[1], n[2]])
     const ox = T.x * 1000, oy = T.y * 1000
@@ -2550,7 +2551,7 @@ const TT = (function () {
       const c = [r, g, b]
       const x0 = ox + cx - sx / 2, x1 = ox + cx + sx / 2
       const y0 = oy + cy - sy / 2, y1 = oy + cy + sy / 2
-      const z0 = cz - sz / 2, z1 = cz + sz / 2
+      const z0 = g0 + cz - sz / 2, z1 = g0 + cz + sz / 2
       const face = (n, a, b2, c2, d) => {
         vert(a[0], a[1], a[2], n, c); vert(b2[0], b2[1], b2[2], n, c); vert(c2[0], c2[1], c2[2], n, c)
         vert(a[0], a[1], a[2], n, c); vert(c2[0], c2[1], c2[2], n, c); vert(d[0], d[1], d[2], n, c)
@@ -2563,7 +2564,7 @@ const TT = (function () {
       face([-127, 0, 0], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1])
     }
     for (const t of tris) {
-      const a = [ox + t[0], oy + t[1], t[2]], b2 = [ox + t[3], oy + t[4], t[5]], c2 = [ox + t[6], oy + t[7], t[8]]
+      const a = [ox + t[0], oy + t[1], g0 + t[2]], b2 = [ox + t[3], oy + t[4], g0 + t[5]], c2 = [ox + t[6], oy + t[7], g0 + t[8]]
       const c = [t[9], t[10], t[11]]
       const ux = b2[0] - a[0], uy = b2[1] - a[1], uz = b2[2] - a[2]
       const wx = c2[0] - a[0], wy = c2[1] - a[1], wz = c2[2] - a[2]
@@ -2585,12 +2586,12 @@ const TT = (function () {
   }
 
   /* AABB для наведения: стол плюс немного воздуха, чтобы попадать курсором легко. */
-  api.aabb = [T.x - T.long / 2 - .2, T.y - T.wide / 2 - .2, 0, T.x + T.long / 2 + .2, T.y + T.wide / 2 + .2, 1.2]
-  api.center = { x: T.x, y: T.y, z: 1.05 }
+  api.aabb = [T.x - T.long / 2 - .2, T.y - T.wide / 2 - .2, -0.2, T.x + T.long / 2 + .2, T.y + T.wide / 2 + .2, 1.25]
+  api.center = { x: T.x, y: T.y, z: 1.02 }
   api.table = T
   api.blocked = (x, y) => Math.abs(x - T.x) < T.long / 2 + .18 && Math.abs(y - T.y) < T.wide / 2 + .18
-  api.attach = function (gl) {
-    const g = build()
+  api.attach = function (gl, ground) {
+    const g = build(ground)
     const buf = gl.createBuffer()
     gl.bindBuffer(gl.ARRAY_BUFFER, buf)
     gl.bufferData(gl.ARRAY_BUFFER, g.raw, gl.STATIC_DRAW)
@@ -3455,7 +3456,7 @@ async function addMeshes(list){
  }
 }
 await addMeshes([])
- try{ttProp=TT.attach(gl)}catch(e){console.warn('стол:',e&&e.message||e)}
+ try{ttProp=TT.attach(gl,(floorAt(TT.table.x,TT.table.y)-100)/50)}catch(e){console.warn('стол:',e&&e.message||e)}
  engine=()=>{
   const scale=Math.min(1.7,devicePixelRatio,2100/Math.max(innerWidth,innerHeight))
   const w=Math.round(innerWidth*scale),h=Math.round(innerHeight*scale)
