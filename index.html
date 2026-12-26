@@ -2488,6 +2488,793 @@ let x,y;for(const surface of [c,$("#backup")]){surface.onpointerdown=e=>{surface
   }
 })();
 
+/* ── Настольный теннис ──────────────────────────────────────────────────────
+   В зале у ресепшена стоит стол (в исходной модели его не было — рисуем сами
+   тем же шейдером, что и остальную сцену), над ним висит метка. Навели на стол
+   или подошли вплотную — появляется кнопка «Сыграть в теннис», она открывает
+   мини-игру поверх тура.
+
+   Стол: мировые координаты в метрах, как у прогулки (x, y — пол, z — вверх).
+   Игра: своё поле в метрах, стол 2,74 × 1,525 м, сетка 15,25 см, ракетки по
+   краям; камера за своей ракеткой, перспектива считается вручную.
+   ────────────────────────────────────────────────────────────────────────── */
+const TT = (function () {
+  'use strict'
+  const api = { ready: false, busy: false, open: false, aabb: null }
+
+  /* ── 1. Стол: положение в мире и геометрия ─────────────────────────────── */
+  const T = { x: 3.35, y: 11.05, top: 0.760, long: 2.74, wide: 1.525, net: 0.1525 }
+  const L = T.long * 500, W = T.wide * 500, H = T.top * 1000   // половина длины, половина ширины, высота в мм
+  const parts = []      // [cx,cy,cz, sx,sy,sz, r,g,b]
+  const tris = []       // [ax,ay,az, bx,by,bz, cx,cy,cz, r,g,b]
+  const box = (cx, cy, cz, sx, sy, sz, c) => parts.push([cx, cy, cz, sx, sy, sz, c[0], c[1], c[2]])
+  const ballModel = (cx, cy, cz, rad, c) => {
+    const p = [[rad, 0, 0], [-rad, 0, 0], [0, rad, 0], [0, -rad, 0], [0, 0, rad], [0, 0, -rad]]
+    const faces = [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]]
+    for (const f of faces) {
+      const a = p[f[0]], b = p[f[1]], d = p[f[2]]
+      tris.push([cx + a[0], cy + a[1], cz + a[2], cx + b[0], cy + b[1], cz + b[2],
+        cx + d[0], cy + d[1], cz + d[2], c[0], c[1], c[2]])
+    }
+  }
+  const BLUE = [26, 74, 112], BLUE2 = [19, 55, 88], WHITE = [236, 242, 248],
+    STEEL = [66, 74, 84], DARK = [21, 25, 31], RED = [186, 44, 38],
+    WOOD = [150, 108, 66], BALL = [252, 238, 176]
+  box(0, 0, H - 14, L * 2, W * 2, 20, BLUE)                    // столешница
+  box(0, 0, H - 36, L * 2 - 26, W * 2 - 26, 20, BLUE2)         // торец
+  for (const s of [-1, 1]) {                                   // белые линии по краям
+    box(0, s * (W - 12), H + 1, L * 2, 22, 4, WHITE)
+    box(s * (L - 12), 0, H + 1, 22, W * 2, 4, WHITE)
+  }
+  box(0, 0, H + 1, L * 2 - 40, 3, 4, WHITE)                    // центральная линия
+  box(0, 0, H + T.net * 500, 4, W * 2 + 24, T.net * 1000, DARK)     // сетка
+  box(0, 0, H + T.net * 1000, 7, W * 2 + 24, 14, WHITE)             // белая кромка
+  for (const s of [-1, 1]) box(0, s * (W + 16), H + T.net * 500, 12, 12, T.net * 1000 + 20, STEEL)
+  for (const sx of [-1, 1]) for (const sy of [-1, 1]) box(sx * (L - 210), sy * (W - 230), H / 2, 44, 44, H - 28, STEEL)
+  for (const sy of [-1, 1]) box(0, sy * (W - 230), 190, L * 2 - 380, 26, 26, STEEL)
+  box(0, 0, 240, L * 2 - 520, 26, 22, STEEL)                   // стяжка
+  for (const [px, py, c] of [[L - 520, W - 430, RED], [-L + 480, -W + 400, DARK]]) {
+    box(px, py, H + 8, 150, 158, 12, c)                        // накладка ракетки
+    box(px, py - 112, H + 8, 30, 76, 12, WOOD)                 // ручка
+  }
+  ballModel(240, -150, H + 22, 20, BALL)                       // шарик на столе
+
+  /* Упакованные вершины: позиция (мм, int16), цвет (rgba, uint8),
+     нормаль (int8), uv (int16) — тот же формат, что у сцены прогулки. */
+  function build() {
+    const v = []      // [x,y,z, r,g,b,a, nx,ny,nz]
+    const vert = (x, y, z, n, c) => v.push([x, y, z, c[0], c[1], c[2], 0, n[0], n[1], n[2]])
+    const ox = T.x * 1000, oy = T.y * 1000
+    for (const p of parts) {
+      const [cx, cy, cz, sx, sy, sz, r, g, b] = p
+      const c = [r, g, b]
+      const x0 = ox + cx - sx / 2, x1 = ox + cx + sx / 2
+      const y0 = oy + cy - sy / 2, y1 = oy + cy + sy / 2
+      const z0 = cz - sz / 2, z1 = cz + sz / 2
+      const face = (n, a, b2, c2, d) => {
+        vert(a[0], a[1], a[2], n, c); vert(b2[0], b2[1], b2[2], n, c); vert(c2[0], c2[1], c2[2], n, c)
+        vert(a[0], a[1], a[2], n, c); vert(c2[0], c2[1], c2[2], n, c); vert(d[0], d[1], d[2], n, c)
+      }
+      face([0, 0, 127], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1])
+      face([0, 0, -127], [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0])
+      face([0, 127, 0], [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1])
+      face([0, -127, 0], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1])
+      face([127, 0, 0], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1])
+      face([-127, 0, 0], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1])
+    }
+    for (const t of tris) {
+      const a = [ox + t[0], oy + t[1], t[2]], b2 = [ox + t[3], oy + t[4], t[5]], c2 = [ox + t[6], oy + t[7], t[8]]
+      const c = [t[9], t[10], t[11]]
+      const ux = b2[0] - a[0], uy = b2[1] - a[1], uz = b2[2] - a[2]
+      const wx = c2[0] - a[0], wy = c2[1] - a[1], wz = c2[2] - a[2]
+      let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx
+      const len = Math.hypot(nx, ny, nz) || 1
+      const n = [Math.round(nx / len * 127), Math.round(ny / len * 127), Math.round(nz / len * 127)]
+      vert(a[0], a[1], a[2], n, c); vert(b2[0], b2[1], b2[2], n, c); vert(c2[0], c2[1], c2[2], n, c)
+    }
+    const buf = new ArrayBuffer(v.length * 18)
+    const dv = new DataView(buf)
+    for (let i = 0; i < v.length; i++) {
+      const o = i * 18, p = v[i]
+      dv.setInt16(o, Math.round(p[0]), true); dv.setInt16(o + 2, Math.round(p[1]), true); dv.setInt16(o + 4, Math.round(p[2]), true)
+      dv.setUint8(o + 6, p[3]); dv.setUint8(o + 7, p[4]); dv.setUint8(o + 8, p[5]); dv.setUint8(o + 9, p[6])
+      dv.setInt8(o + 10, p[7]); dv.setInt8(o + 11, p[8]); dv.setInt8(o + 12, p[9])
+      dv.setInt16(o + 14, 0, true); dv.setInt16(o + 16, 0, true)
+    }
+    return { raw: new Uint8Array(buf), count: v.length }
+  }
+
+  /* AABB для наведения: стол плюс немного воздуха, чтобы попадать курсором легко. */
+  api.aabb = [T.x - T.long / 2 - .2, T.y - T.wide / 2 - .2, 0, T.x + T.long / 2 + .2, T.y + T.wide / 2 + .2, 1.2]
+  api.center = { x: T.x, y: T.y, z: 1.05 }
+  api.table = T
+  api.blocked = (x, y) => Math.abs(x - T.x) < T.long / 2 + .18 && Math.abs(y - T.y) < T.wide / 2 + .18
+  api.attach = function (gl) {
+    const g = build()
+    const buf = gl.createBuffer()
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
+    gl.bufferData(gl.ARRAY_BUFFER, g.raw, gl.STATIC_DRAW)
+    const tex = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]))
+    api.triangles = g.count / 3
+    return { buf, count: g.count, tex, flag: 0 }
+  }
+
+  /* ── 2. Камера: те же формулы, что в шейдере прогулки ───────────────────── */
+  function rayAt(cx, cy, cam) {
+    const nx = (cx / cam.w) * 2 - 1, ny = 1 - (cy / cam.h) * 2
+    const xc = nx * cam.aspect / 1.27, yc = ny / 1.27
+    const ca = Math.cos(cam.angle), sa = Math.sin(cam.angle)
+    const ct = Math.cos(cam.tilt), st = Math.sin(cam.tilt)
+    const z = ct - st * yc, dz = st + ct * yc
+    return { x: z * ca + xc * sa, y: z * sa - xc * ca, z: dz }
+  }
+  function project(p, cam) {
+    const dx = p.x - cam.px, dy = p.y - cam.py, dz = p.z - cam.eye
+    const ca = Math.cos(cam.angle), sa = Math.sin(cam.angle)
+    const z = dx * ca + dy * sa, x = dx * sa - dy * ca
+    const ct = Math.cos(cam.tilt), st = Math.sin(cam.tilt)
+    const y = dz * ct - z * st, w = z * ct + dz * st
+    if (w < .08) return null
+    return { x: (x * 1.27 / cam.aspect / w * .5 + .5) * cam.w, y: (.5 - y * 1.27 / w * .5) * cam.h, d: w }
+  }
+  function rayBox(o, d, b) {
+    let t0 = 0, t1 = 1e9
+    const ax = [[o.x, d.x, b[0], b[3]], [o.y, d.y, b[1], b[4]], [o.z, d.z, b[2], b[5]]]
+    for (const a of ax) {
+      const oi = a[0], di = a[1], lo = a[2], hi = a[3]
+      if (Math.abs(di) < 1e-6) { if (oi < lo || oi > hi) return -1; continue }
+      let a0 = (lo - oi) / di, c0 = (hi - oi) / di
+      if (a0 > c0) { const s = a0; a0 = c0; c0 = s }
+      t0 = Math.max(t0, a0); t1 = Math.min(t1, c0)
+      if (t0 > t1) return -1
+    }
+    return t0
+  }
+
+  /* ── 3. Метка и кнопка над столом ───────────────────────────────────────── */
+  const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.5" cy="9" r="5.4"/><path d="M14.4 12.8 19.6 18"/><path d="M4.6 15.4a5.2 5.2 0 0 0 5.6 2.4"/></svg>'
+
+  let mark = null, cta = null, hintEl = null, hintSaved = null
+  let ptrX = 0, ptrY = 0, seen = false, hovered = false, cool = 0, coarse = false
+
+  function boot() {
+    if (typeof document === 'undefined' || !document.getElementById || !document.body) return
+    const host = document.getElementById('world')
+    if (!host || !host.addEventListener) return
+    api.ready = true
+
+    const style = document.createElement('style')
+    style.textContent = CSS
+    ;(document.head || document.body).appendChild(style)
+
+    mark = document.createElement('i')
+    mark.id = 'ttmark'
+    document.body.appendChild(mark)
+
+    cta = document.createElement('button')
+    cta.id = 'ttcta'
+    cta.type = 'button'
+    cta.setAttribute('aria-label', 'Сыграть в настольный теннис')
+    cta.innerHTML = ICON + '<span>Сыграть в теннис</span>'
+    cta.onclick = () => openGame()
+    document.body.appendChild(cta)
+
+    hintEl = document.getElementById('hint')
+    coarse = !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches)
+    /* Координаты курсора слушаем на документе: иначе переход на саму кнопку
+       считается уходом с холста и подсказка исчезает прямо под курсором. */
+    document.addEventListener('pointermove', (e) => { ptrX = e.clientX; ptrY = e.clientY; seen = true })
+    document.addEventListener('mouseleave', () => { seen = false })
+    window.addEventListener('blur', () => { seen = false })
+
+    api.frame = function (cam) {
+      cool -= 1 / 60
+      const hide = () => {
+        if (hovered) { hovered = false; cta.classList.remove('on') }
+        if (mark.classList.contains('on')) mark.classList.remove('on')
+        if (hintSaved !== null && hintEl) { hintEl.textContent = hintSaved; hintSaved = null }
+      }
+      if (!api.ready || api.busy) { api.at.on = false; hide(); return }
+      const body = document.body
+      if (body.classList.contains('club-open') || body.classList.contains('arena-open') ||
+        body.classList.contains('host') || body.classList.contains('tt-open')) { hide(); return }
+      const art = document.querySelector('section>article')
+      if (art && !art.hidden) { hide(); return }
+      const c = project(api.center, cam)
+      const dist = Math.hypot(T.x - cam.px, T.y - cam.py)
+      if (!c || dist > 11 || c.x < 0 || c.y < 0 || c.x > innerWidth || c.y > innerHeight) { api.at.on = false; hide(); return }
+      const r = rayAt(ptrX, ptrY, cam)
+      const t = rayBox({ x: cam.px, y: cam.py, z: cam.eye }, r, api.aabb)
+      const on = cool < 0 && ((coarse && dist < 4.2) || (seen && t > 0 && t < 15))
+      api.at.x = c.x; api.at.y = c.y
+      api.at.on = c.x > 0 && c.y > 0 && c.x < innerWidth && c.y < innerHeight
+      cta.style.left = c.x + 'px'
+      cta.style.top = c.y + 'px'
+      mark.style.left = c.x + 'px'
+      mark.style.top = c.y + 'px'
+      if (on !== hovered) { hovered = on; cta.classList.toggle('on', on) }
+      const near = dist < 4.6 && api.at.on
+      mark.classList.toggle('on', !hovered && cool < 0 && near)
+      if (hintEl) {
+        if (near) {
+          if (hintSaved === null) hintSaved = hintEl.textContent
+          hintEl.textContent = 'СТОЛ ДЛЯ НАСТОЛЬНОГО ТЕННИСА　·　наведите и нажмите'
+        } else if (hintSaved !== null) { hintEl.textContent = hintSaved; hintSaved = null }
+      }
+    }
+    api.pointer = () => ({ x: ptrX, y: ptrY })
+  }
+  api.at = { x: 0, y: 0, on: false }
+  api.hide = function () {
+    if (cta) cta.classList.remove('on')
+    if (mark) mark.classList.remove('on')
+    hovered = false
+    if (hintSaved !== null && hintEl) { hintEl.textContent = hintSaved; hintSaved = null }
+  }
+  api.hover = (on) => { hovered = !!on }
+  api.cool = (v) => { cool = v }
+
+  /* ── 4. Игра ────────────────────────────────────────────────────────────── */
+  const W2 = .7625, L2 = 1.37, NET = .1525
+  let el = null, cv = null, ctx = null, raf = 0, lastT = 0, running = false
+  let Wd = 0, Ht = 0
+
+  const G = { state: 'serve', time: 0, score: [0, 0], serve: 0, serves: 0, msg: '', msgT: 0, slow: 0, shake: 0, flash: 0, over: false, winner: 0 }
+  const ball = { p: { x: 0, y: .3, z: -1.55 }, v: { x: 0, y: 0, z: 0 }, live: false, hitter: 0, bounces: 0, lastSide: -1 }
+  const trail = [], ripples = [], sparks = []
+  const pad = [{ x: 0, v: 0, swing: 0 }, { x: 0, v: 0, swing: 0 }]
+
+  function shell() {
+    const d = document.createElement('div')
+    d.id = 'tt'
+    d.hidden = true
+    d.innerHTML =
+      '<div class="tt-bar"><b>НАСТОЛЬНЫЙ ТЕННИС</b><i id="ttScore">0 : 0</i>' +
+      '<span class="tt-actions"><button class="btn ghost sm" data-tt="again">Заново</button>' +
+      '<button class="btn ghost sm" data-tt="close">Выйти в тур</button></span></div>' +
+      '<div class="tt-stage"><canvas></canvas><div class="tt-tip">Мышь или палец — ракетка　·　клик — подача　·　Esc — выход</div></div>'
+    document.body.appendChild(d)
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest ? e.target.closest('[data-tt]') : null
+      if (!b) return
+      if (b.dataset.tt === 'close') closeGame()
+      else if (b.dataset.tt === 'again') resetMatch()
+    })
+    cv = d.querySelector('canvas')
+    ctx = cv.getContext('2d')
+    bindInput()
+    return d
+  }
+
+  function resize() {
+    if (!cv) return
+    const r = cv.getBoundingClientRect()
+    const dpr = Math.min(2, window.devicePixelRatio || 1)
+    cv.width = Math.max(320, Math.round(r.width * dpr))
+    cv.height = Math.max(240, Math.round(r.height * dpr))
+  }
+  if (typeof window !== 'undefined') window.addEventListener('resize', () => { if (api.open) resize() })
+
+  function openGame() {
+    if (!api.ready || api.busy) return
+    if (!el) el = shell()
+    el.hidden = false
+    api.busy = true; api.open = true
+    document.body.classList.add('tt-open')
+    try { if (document.pointerLockElement) document.exitPointerLock() } catch (e) {}
+    api.cool(1.6)
+    resize()
+    resetMatch()
+    if (!running) { running = true; lastT = performance.now(); raf = requestAnimationFrame(tick) }
+    soundBoot()
+  }
+  function closeGame() {
+    if (!el) return
+    el.hidden = true
+    api.busy = false; api.open = false
+    running = false
+    if (raf) cancelAnimationFrame(raf)
+    document.body.classList.remove('tt-open')
+    api.cool(1.6)
+    if (sound.ac && sound.ac.suspend) { try { sound.ac.suspend() } catch (e) {} }
+  }
+
+  function resetMatch() {
+    G.score = [0, 0]; G.serve = 0; G.serves = 0; G.state = 'serve'; G.time = 0
+    G.over = false; G.winner = 0; G.slow = 0; G.shake = 0; G.flash = 0
+    G.msg = 'ПОДАЧА'; G.msgT = 1.4
+    trail.length = 0; ripples.length = 0; sparks.length = 0
+    pad[0].x = 0; pad[1].x = 0; pad[0].swing = pad[1].swing = 0
+    updateScore()
+    serveBall()
+  }
+  function serveBall() {
+    ball.live = false
+    ball.hitter = G.serve; ball.bounces = 0; ball.lastSide = -1
+    ball.p = { x: 0, y: .34, z: G.serve ? 1.58 : -1.58 }
+    ball.v = { x: 0, y: 0, z: 0 }
+    G.state = 'serve'; G.time = 0
+  }
+  function launchServe() {
+    if (G.state !== 'serve') return
+    const dir = G.serve ? -1 : 1
+    ball.v = { x: 0, y: 2.05, z: dir * 3.4 }
+    ball.live = true
+    ball.hitter = G.serve; ball.bounces = 0; ball.lastSide = -1
+    G.state = 'rally'
+    hitSound(.2)
+  }
+
+  function step(dt) {
+    if (G.state === 'point') {
+      G.time += dt
+      ball.v.y -= 9.81 * dt
+      ball.p.y += ball.v.y * dt
+      if (G.time > 1.2) nextServe()
+      return
+    }
+    if (G.state === 'serve') {
+      G.time += dt
+      ball.p.y = .34 + Math.abs(Math.sin(G.time * 3.1)) * .1
+      if (G.time > 1.3) launchServe()
+      return
+    }
+    if (G.state === 'over') return
+    const p = ball.p, v = ball.v
+    v.y -= 9.81 * dt
+    v.z *= 1 - .045 * dt
+    const px = p.x, py = p.y, pz = p.z
+    p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt
+
+    /* сетка */
+    if ((pz < 0) !== (p.z < 0) && Math.abs(p.x) < W2 + .05) {
+      const k = (0 - pz) / ((p.z - pz) || 1e-6)
+      const h = py + (p.y - py) * k
+      if (h < NET) {
+        p.z = pz; p.x = px
+        v.z *= -.28; v.y = Math.min(v.y, -.4); v.x *= .5
+        netSound(); G.shake = Math.max(G.shake, .3)
+        return
+      }
+    }
+    /* отскок от стола */
+    if (p.y < 0 && v.y < 0 && py >= 0 && Math.abs(p.x) < W2 + .02 && Math.abs(p.z) < L2 + .02) {
+      p.y = 0; v.y = -v.y * .78; v.x *= .985; v.z *= .985
+      ball.bounces++
+      const side = p.z < 0 ? 0 : 1
+      if (ball.lastSide === side) {
+        ripple(p.x, p.z, 1)
+        award(1 - side)
+        return
+      }
+      ball.lastSide = side
+      ripple(p.x, p.z, Math.min(1, Math.abs(v.y) / 4))
+      tableSound(Math.min(1, Math.abs(v.y) / 4))
+      G.shake = Math.max(G.shake, .16)
+    }
+    /* ракетки */
+    for (let i = 0; i < 2; i++) {
+      const side = i === 0 ? -1 : 1
+      const plane = side * 1.45
+      const crossed = side < 0 ? (pz > plane && p.z <= plane && v.z < 0) : (pz < plane && p.z >= plane && v.z > 0)
+      if (!crossed) continue
+      const q = pad[i]
+      const dx = Math.abs(p.x - q.x)
+      if (p.y < .64 && p.y > -.12 && dx < .45) {
+        const rel = (p.x - q.x) / .45
+        const speed = Math.min(10.5, Math.max(3.4, Math.abs(v.z) * 1.02 + 1.2))
+        v.z = -side * Math.abs(speed) * Math.cos(rel * .55)
+        v.x = speed * Math.sin(rel * .55) + q.v * .5
+        v.y = 2.15 + Math.min(1.6, Math.max(0, p.y) * 1.9)
+        p.z = plane
+        ball.hitter = i; ball.bounces = 0; ball.lastSide = -1
+        q.swing = 1
+        hitSound(rel)
+        for (let k = 0; k < 8; k++) spark(p.x, p.y, p.z, Math.cos(k) * .8 + v.x * .08, .6 + Math.random() * 1.5, -side * 1.1)
+        G.shake = Math.max(G.shake, .26)
+        G.flash = .3
+        return
+      }
+    }
+    /* ушёл из игры */
+    if (p.y < -.75 || Math.abs(p.x) > 1.55 || Math.abs(p.z) > 2.5) {
+      award(ball.bounces >= 1 ? ball.hitter : 1 - ball.hitter)
+      return
+    }
+    if (!trail.length || Math.hypot(p.x - trail[0].x, p.y - trail[0].y, p.z - trail[0].z) > .05) {
+      trail.unshift({ x: p.x, y: p.y, z: p.z })
+      if (trail.length > 14) trail.pop()
+    }
+  }
+
+  function award(winner) {
+    winner = winner ? 1 : 0
+    G.score[winner]++
+    G.winner = winner
+    G.state = 'point'; G.time = 0
+    G.shake = .55; G.flash = .45
+    ball.live = false
+    if (G.score[winner] >= 11 && G.score[winner] - G.score[1 - winner] >= 2) {
+      G.over = true; G.slow = 1.7
+      G.msg = winner === 0 ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ'
+      winSound(winner === 0)
+    } else {
+      G.msg = winner === 0 ? 'ОЧКО У ВАС' : 'ОЧКО У СОПЕРНИКА'
+      pointSound(winner === 0)
+    }
+    G.msgT = 1.6
+    updateScore()
+  }
+  function nextServe() {
+    if (G.over) { G.state = 'over'; return }
+    G.serves++
+    if (G.serves % 2 === 0) G.serve = 1 - G.serve
+    serveBall()
+  }
+  function updateScore() {
+    const s = el && el.querySelector('#ttScore')
+    if (s) s.textContent = G.score[0] + ' : ' + G.score[1]
+  }
+
+  /* ── 5. Рисование ───────────────────────────────────────────────────────── */
+  const cam = { x: 0, y: 1.32, z: -3.15, tx: 0, ty: .10, tz: .28 }
+  let basis = null
+  function makeBasis(shake) {
+    const cx = cam.x + (Math.random() - .5) * shake
+    const cy = cam.y + (Math.random() - .5) * shake
+    const cz = cam.z
+    let fx = cam.tx - cx, fy = cam.ty - cy, fz = cam.tz - cz
+    const fl = Math.hypot(fx, fy, fz) || 1
+    fx /= fl; fy /= fl; fz /= fl
+    let rx = fz, ry = 0, rz = -fx
+    const rl = Math.hypot(rx, ry, rz) || 1
+    rx /= rl; ry /= rl; rz /= rl
+    basis = { cx, cy, cz, fx, fy, fz, rx, ry, rz, ux: ry * fz - rz * fy, uy: rz * fx - rx * fz, uz: rx * fy - ry * fx }
+  }
+  function pr(x, y, z) {
+    const b = basis
+    const dx = x - b.cx, dy = y - b.cy, dz = z - b.cz
+    const cz = dx * b.fx + dy * b.fy + dz * b.fz
+    if (cz < .06) return null
+    const sc = Ht * 1.55 / cz
+    return { x: Wd / 2 + (dx * b.rx + dy * b.ry + dz * b.rz) * sc, y: Ht / 2 - (dx * b.ux + dy * b.uy + dz * b.uz) * sc, s: sc }
+  }
+  function ripple(x, z, k) { ripples.push({ x, z, t: 0, k: k || .5 }) }
+  function spark(x, y, z, vx, vy, vz) { sparks.push({ x, y, z, vx, vy, vz, t: 0 }) }
+
+  function line3(x1, y1, z1, x2, y2, z2, w) {
+    const a = pr(x1, y1, z1), b = pr(x2, y2, z2)
+    if (!a || !b) return
+    ctx.lineWidth = Math.max(1, w * (a.s / Ht) * 2.2)
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke()
+  }
+
+  function draw(dt) {
+    const dpr = cv.width / Math.max(1, cv.getBoundingClientRect().width)
+    Wd = cv.width; Ht = cv.height
+    makeBasis(G.shake)
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    const bg = ctx.createLinearGradient(0, 0, 0, Ht)
+    bg.addColorStop(0, '#0b1626'); bg.addColorStop(.55, '#091220'); bg.addColorStop(1, '#050a11')
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, Wd, Ht)
+    const glow = ctx.createRadialGradient(Wd * .5, Ht * .42, 0, Wd * .5, Ht * .42, Ht * .9)
+    glow.addColorStop(0, 'rgba(120,200,255,.14)'); glow.addColorStop(1, 'rgba(0,0,0,0)')
+    ctx.fillStyle = glow; ctx.fillRect(0, 0, Wd, Ht)
+
+    /* пол */
+    const fl = [pr(-4, -.004, 4), pr(4, -.004, 4), pr(4, -.004, -3), pr(-4, -.004, -3)]
+    if (fl.every(Boolean)) {
+      ctx.beginPath(); ctx.moveTo(fl[0].x, fl[0].y)
+      for (let i = 1; i < 4; i++) ctx.lineTo(fl[i].x, fl[i].y)
+      ctx.closePath()
+      const fg = ctx.createLinearGradient(0, Ht * .4, 0, Ht)
+      fg.addColorStop(0, 'rgba(30,52,74,.6)'); fg.addColorStop(1, 'rgba(6,10,16,.25)')
+      ctx.fillStyle = fg; ctx.fill()
+    }
+    /* тень под столом */
+    const sh = pr(0, .002, .1)
+    if (sh) {
+      ctx.beginPath(); ctx.ellipse(sh.x, sh.y, sh.s * .95, sh.s * .30, 0, 0, 6.284)
+      ctx.fillStyle = 'rgba(0,0,0,.34)'; ctx.fill()
+    }
+
+    /* столешница */
+    const c = [pr(-W2, 0, -L2), pr(W2, 0, -L2), pr(W2, 0, L2), pr(-W2, 0, L2)]
+    if (c.every(Boolean)) {
+      ctx.beginPath(); ctx.moveTo(c[0].x, c[0].y)
+      for (let i = 1; i < 4; i++) ctx.lineTo(c[i].x, c[i].y)
+      ctx.closePath()
+      const tg = ctx.createLinearGradient(0, c[3].y, 0, c[0].y)
+      tg.addColorStop(0, '#1c5786'); tg.addColorStop(.5, '#174972'); tg.addColorStop(1, '#12395a')
+      ctx.fillStyle = tg; ctx.fill()
+      ctx.strokeStyle = 'rgba(150,215,255,.25)'; ctx.lineWidth = Math.max(1, 1.3 * dpr); ctx.stroke()
+      /* толща */
+      const t1 = pr(-W2, -.08, L2), t2 = pr(W2, -.08, L2)
+      if (t1 && t2) {
+        ctx.beginPath(); ctx.moveTo(c[3].x, c[3].y); ctx.lineTo(c[2].x, c[2].y)
+        ctx.lineTo(t2.x, t2.y); ctx.lineTo(t1.x, t1.y); ctx.closePath()
+        ctx.fillStyle = '#0c2b42'; ctx.fill()
+      }
+      ctx.strokeStyle = 'rgba(240,248,255,.9)'; ctx.lineWidth = Math.max(1, 2.2 * dpr)
+      line3(-W2, 0, -L2, W2, 0, -L2); line3(-W2, 0, L2, W2, 0, L2)
+      line3(-W2, 0, -L2, -W2, 0, L2); line3(W2, 0, -L2, W2, 0, L2)
+      ctx.strokeStyle = 'rgba(240,248,255,.45)'; line3(-W2, 0, 0, W2, 0, 0, .6)
+    }
+
+    /* сетка */
+    const n0 = pr(-W2 - .02, 0, 0), n1 = pr(-W2 - .02, NET, 0), n2 = pr(W2 + .02, NET, 0), n3 = pr(W2 + .02, 0, 0)
+    if (n0 && n1 && n2 && n3) {
+      ctx.beginPath(); ctx.moveTo(n0.x, n0.y); ctx.lineTo(n1.x, n1.y); ctx.lineTo(n2.x, n2.y); ctx.lineTo(n3.x, n3.y); ctx.closePath()
+      ctx.fillStyle = 'rgba(205,232,255,.13)'; ctx.fill()
+      ctx.strokeStyle = 'rgba(225,242,255,.6)'; ctx.lineWidth = Math.max(1, 1.5 * dpr)
+      ctx.beginPath(); ctx.moveTo(n1.x, n1.y); ctx.lineTo(n2.x, n2.y); ctx.stroke()
+      ctx.strokeStyle = 'rgba(205,232,255,.16)'; ctx.lineWidth = Math.max(1, dpr)
+      for (let i = 1; i < 24; i++) {
+        const x = -W2 + i * (2 * W2 / 24)
+        const a = pr(x, .002, 0), b = pr(x, NET, 0)
+        if (a && b) { ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke() }
+      }
+      for (const s of [-1, 1]) {
+        const a = pr(s * (W2 + .02), 0, 0), b = pr(s * (W2 + .02), NET + .026, 0)
+        if (a && b) {
+          ctx.strokeStyle = 'rgba(235,248,255,.4)'; ctx.lineWidth = Math.max(1, 1.6 * dpr)
+          ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke()
+        }
+      }
+    }
+
+    /* круги от ударов */
+    for (let i = ripples.length - 1; i >= 0; i--) {
+      const r = ripples[i]
+      r.t += dt
+      if (r.t > .7) { ripples.splice(i, 1); continue }
+      const k = r.t / .7
+      const p = pr(r.x, .004, r.z)
+      if (!p) continue
+      ctx.beginPath(); ctx.ellipse(p.x, p.y, p.s * .1 * (1 + k * 4.5), p.s * .04 * (1 + k * 4.5), 0, 0, 6.284)
+      ctx.strokeStyle = 'rgba(150,225,255,' + (.5 * (1 - k) * (0.5 + r.k)) + ')'
+      ctx.lineWidth = Math.max(1, 2.6 * dpr * (1 - k)); ctx.stroke()
+    }
+    /* искры */
+    for (let i = sparks.length - 1; i >= 0; i--) {
+      const s = sparks[i]
+      s.t += dt; s.vy -= 5.5 * dt
+      s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt
+      if (s.t > .45) { sparks.splice(i, 1); continue }
+      const p = pr(s.x, s.y, s.z)
+      if (!p) continue
+      ctx.fillStyle = 'rgba(255,226,150,' + (1 - s.t / .45) + ')'
+      const r = Math.max(1, p.s * .004)
+      ctx.fillRect(p.x - r, p.y - r, r * 2, r * 2)
+    }
+
+    /* след мяча */
+    for (let i = trail.length - 1; i >= 1; i--) {
+      const p = pr(trail[i].x, trail[i].y, trail[i].z)
+      if (!p) continue
+      ctx.fillStyle = 'rgba(255,240,190,' + (.3 * (1 - i / trail.length)) + ')'
+      ctx.beginPath(); ctx.arc(p.x, p.y, Math.max(.7, p.s * .011), 0, 6.284); ctx.fill()
+    }
+
+    /* мяч и тень */
+    const bp = pr(ball.p.x, ball.p.y, ball.p.z)
+    const sp = pr(ball.p.x, .004, ball.p.z)
+    if (sp && bp) {
+      const k = Math.max(.12, 1 - ball.p.y * 1.1)
+      ctx.beginPath(); ctx.ellipse(sp.x, sp.y, bp.s * .026 * k, bp.s * .011 * k, 0, 0, 6.284)
+      ctx.fillStyle = 'rgba(0,0,0,.4)'; ctx.fill()
+    }
+    if (bp) {
+      const r = Math.max(2.4, bp.s * .026)
+      const g = ctx.createRadialGradient(bp.x - r * .35, bp.y - r * .4, r * .1, bp.x, bp.y, r * 1.15)
+      g.addColorStop(0, '#ffffff'); g.addColorStop(.55, '#ffeeb0'); g.addColorStop(1, '#e8c886')
+      ctx.fillStyle = g
+      ctx.beginPath(); ctx.arc(bp.x, bp.y, r, 0, 6.284); ctx.fill()
+    }
+
+    drawPaddle(0, -1, dpr)
+    drawPaddle(1, 1, dpr)
+
+    /* счёт в глубине и сообщение */
+    ctx.textAlign = 'center'
+    ctx.fillStyle = 'rgba(215,238,255,.09)'
+    ctx.font = '900 ' + Math.round(Ht * .2) + 'px Arial'
+    ctx.fillText(G.score[0] + ' : ' + G.score[1], Wd / 2, Ht * .23)
+    if (G.msgT > 0) {
+      G.msgT -= dt
+      const a = Math.min(1, G.msgT * 1.8)
+      ctx.fillStyle = G.over ? (G.winner === 0 ? 'rgba(203,255,101,' + a + ')' : 'rgba(255,140,130,' + a + ')') : 'rgba(232,243,255,' + a + ')'
+      ctx.font = '900 ' + Math.round(Ht * .045) + 'px system-ui'
+      ctx.fillText(G.msg, Wd / 2, Ht * .40)
+    }
+    if (G.flash > 0) {
+      G.flash -= dt
+      ctx.fillStyle = 'rgba(200,235,255,' + Math.max(0, G.flash) * .12 + ')'
+      ctx.fillRect(0, 0, Wd, Ht)
+    }
+    if (G.over) {
+      ctx.fillStyle = 'rgba(5,10,17,.55)'; ctx.fillRect(0, 0, Wd, Ht)
+      ctx.fillStyle = G.winner === 0 ? '#cbff65' : '#ff9d8f'
+      ctx.font = '900 ' + Math.round(Ht * .09) + 'px Arial'
+      ctx.fillText(G.winner === 0 ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ', Wd / 2, Ht * .46)
+      ctx.fillStyle = 'rgba(235,245,255,.9)'
+      ctx.font = '800 ' + Math.round(Ht * .04) + 'px system-ui'
+      ctx.fillText(G.score[0] + ' : ' + G.score[1], Wd / 2, Ht * .53)
+      ctx.fillStyle = 'rgba(185,205,225,.8)'
+      ctx.font = '600 ' + Math.round(Ht * .026) + 'px system-ui'
+      ctx.fillText('Ещё раз — кнопка сверху　·　Esc — вернуться в тур', Wd / 2, Ht * .60)
+    }
+  }
+
+  function drawPaddle(i, side, dpr) {
+    const q = pad[i]
+    const p = pr(q.x, .42, side * 1.46)
+    if (!p) return
+    const r = Math.max(6, p.s * .155)
+    ctx.save()
+    ctx.translate(p.x, p.y)
+    ctx.rotate(side * -.2 + q.swing * side * .5)
+    ctx.fillStyle = '#8a5f39'
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-r * .14, r * .5, r * .28, r * .66, r * .1) : ctx.rect(-r * .14, r * .5, r * .28, r * .66)
+    ctx.fill()
+    const g = ctx.createLinearGradient(-r, -r, r, r)
+    if (i === 0) { g.addColorStop(0, '#e2503f'); g.addColorStop(1, '#9d2117') }
+    else { g.addColorStop(0, '#2b313d'); g.addColorStop(1, '#12161d') }
+    ctx.fillStyle = g
+    ctx.beginPath(); ctx.ellipse(0, 0, r * .9, r, 0, 0, 6.284); ctx.fill()
+    ctx.strokeStyle = 'rgba(255,255,255,.3)'; ctx.lineWidth = Math.max(1, r * .07); ctx.stroke()
+    ctx.restore()
+    q.swing *= .86
+    if (q.swing < .01) q.swing = 0
+  }
+
+  /* ── 6. Звук ────────────────────────────────────────────────────────────── */
+  const sound = { ac: null }
+  function soundBoot() {
+    if (sound.ac) { if (sound.ac.state === 'suspended') sound.ac.resume(); return }
+    const AC = window.AudioContext || window.webkitAudioContext
+    if (!AC) return
+    try { sound.ac = new AC() } catch (e) { sound.ac = null }
+  }
+  function tone(freq, dur, type, vol, slide) {
+    const ac = sound.ac
+    if (!ac) return
+    const o = ac.createOscillator(), g = ac.createGain()
+    o.type = type || 'sine'
+    o.frequency.setValueAtTime(freq, ac.currentTime)
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(40, freq * slide), ac.currentTime + dur)
+    g.gain.setValueAtTime(0.0001, ac.currentTime)
+    g.gain.exponentialRampToValueAtTime(vol || .16, ac.currentTime + .006)
+    g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime + dur)
+    o.connect(g); g.connect(ac.destination)
+    o.start(); o.stop(ac.currentTime + dur + .03)
+  }
+  function noise(dur, vol, freq) {
+    const ac = sound.ac
+    if (!ac) return
+    const n = Math.max(1, Math.floor(ac.sampleRate * dur))
+    const buf = ac.createBuffer(1, n, ac.sampleRate)
+    const d = buf.getChannelData(0)
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 2.2)
+    const s = ac.createBufferSource(); s.buffer = buf
+    const f = ac.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq || 1800; f.Q.value = .9
+    const g = ac.createGain(); g.gain.value = vol || .1
+    s.connect(f); f.connect(g); g.connect(ac.destination); s.start()
+  }
+  const hitSound = (rel) => { noise(.05, .12, 2400); tone(520 - Math.abs(rel) * 90, .09, 'square', .08, .6) }
+  const tableSound = (k) => { tone(180 + k * 70, .07, 'sine', .12, .55); noise(.03, .05, 900) }
+  const netSound = () => { noise(.12, .1, 700); tone(120, .12, 'triangle', .08, .6) }
+  const pointSound = (win) => tone(win ? 660 : 300, .16, 'triangle', .1, win ? 1.4 : .7)
+  function winSound(win) {
+    const notes = win ? [523, 659, 784, 1046] : [400, 340, 280]
+    notes.forEach((f, i) => setTimeout(() => tone(f, .22, 'triangle', .11, 1), i * 110))
+  }
+
+  /* ── 7. Цикл и ввод ─────────────────────────────────────────────────────── */
+  let pointerX = null
+  function simulate(dt) {
+    const q = pad[0]
+    const target = pointerX === null ? q.x : pointerX
+    const before = q.x
+    q.x += (target - q.x) * Math.min(1, dt * 15)
+    q.x = Math.max(-W2 - .3, Math.min(W2 + .3, q.x))
+    q.v = (q.x - before) / Math.max(dt, 1e-3)
+    const ai = pad[1]
+    if (ball.live && Math.sign(ball.v.z) > 0 && ai.aim === undefined) ai.aim = predictX() + (Math.random() - .5) * .34
+    if (!ball.live || ball.v.z < 0) ai.aim = undefined
+    const aim = ai.aim === undefined ? ai.x : ai.aim
+    ai.x += (aim - ai.x) * Math.min(1, dt * 7.5)
+    ai.x = Math.max(-W2 - .2, Math.min(W2 + .2, ai.x))
+    step(dt)
+  }
+  function tick(now) {
+    if (!running) return
+    raf = requestAnimationFrame(tick)
+    let dt = Math.min(.033, (now - lastT) / 1000)
+    lastT = now
+    if (G.slow > 0) { G.slow -= dt; dt *= .35 }
+    if (G.shake > 0) G.shake = Math.max(0, G.shake - dt * 2.4)
+    simulate(dt)
+    draw(dt)
+  }
+  function predictX() {
+    if (!ball.live || ball.v.z <= 0) return 0
+    const p = { x: ball.p.x, y: ball.p.y, z: ball.p.z }
+    const v = { x: ball.v.x, y: ball.v.y, z: ball.v.z }
+    let guard = 0
+    while (guard++ < 500 && (1.45 - p.z) * Math.sign(v.z) > 0) {
+      const d = 1 / 120
+      v.y -= 9.81 * d
+      p.x += v.x * d; p.y += v.y * d; p.z += v.z * d
+      if (p.y < 0 && v.y < 0 && Math.abs(p.x) < W2 && Math.abs(p.z) < L2) { p.y = 0; v.y = -v.y * .78 }
+      if (v.z === 0) break
+    }
+    return p.x
+  }
+  function bindInput() {
+    if (!cv || cv.dataset.ttBound) return
+    cv.dataset.ttBound = '1'
+    const move = (e) => {
+      const r = cv.getBoundingClientRect()
+      const x = (e.clientX - r.left) / Math.max(1, r.width) * 2 - 1
+      pointerX = Math.max(-1, Math.min(1, x)) * (W2 + .24)
+    }
+    cv.addEventListener('pointermove', move)
+    cv.addEventListener('pointerdown', (e) => {
+      move(e)
+      if (G.state === 'serve') launchServe()
+      else if (G.state === 'over' || G.state === 'point') resetMatch()
+    })
+    cv.addEventListener('pointerleave', () => { pointerX = null })
+    document.addEventListener('keydown', (e) => {
+      if (!api.open) return
+      if (e.key === 'Escape') { e.preventDefault(); closeGame() }
+      else if (e.code === 'Space') { e.preventDefault(); if (G.state === 'serve') launchServe() }
+    })
+  }
+
+  /* ── 8. Стили ───────────────────────────────────────────────────────────── */
+  const CSS = `
+#ttmark{position:fixed;z-index:6;left:0;top:0;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;background:#cbff65;box-shadow:0 0 0 5px #cbff6533,0 0 20px #cbff65aa;opacity:0;transition:opacity .25s;pointer-events:none}
+#ttmark.on{opacity:.92;animation:ttpulse 2s ease-in-out infinite}
+@keyframes ttpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.5)}}
+#ttcta{position:fixed;z-index:7;left:0;top:0;transform:translate(-50%,-50%) scale(.72);transform-origin:50% 50%;border:1px solid #cbff6580;background:#0d1726ee;color:#eaf2ff;border-radius:999px;display:flex;align-items:center;gap:8px;padding:8px 15px 8px 11px;font:800 13px system-ui;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .16s,transform .16s,background .16s,color .16s;backdrop-filter:blur(9px);white-space:nowrap;box-shadow:0 12px 34px #0007}
+#ttcta.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+#ttcta:hover{background:#cbff65;color:#0b1220;border-color:#cbff65}
+#ttcta svg{width:18px;height:18px;flex:none}
+body.club-open #ttcta,body.club-open #ttmark,body.arena-open #ttcta,body.arena-open #ttmark,body.tt-open #ttcta,body.tt-open #ttmark,body.host #ttcta,body.host #ttmark{opacity:0!important;pointer-events:none!important}
+#tt{position:fixed;inset:0;z-index:22;display:flex;flex-direction:column;background:#070d16;color:#eaf2ff}
+#tt[hidden]{display:none}
+.tt-bar{display:flex;align-items:center;gap:12px;flex:none;padding:9px 14px;background:#0d1726;border-bottom:1px solid #ffffff14}
+.tt-bar b{font:italic 900 17px Arial;color:#cbff65;letter-spacing:1px;white-space:nowrap}
+.tt-bar i{font:800 15px system-ui;color:#dbe8f8;font-style:normal;letter-spacing:1px}
+.tt-actions{margin-left:auto;display:flex;gap:6px}
+.tt-stage{position:relative;flex:1;min-height:0}
+.tt-stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:crosshair}
+.tt-tip{position:absolute;left:0;right:0;bottom:10px;text-align:center;pointer-events:none;font:600 12px system-ui;color:#7f93aa}
+body.tt-open section,body.tt-open header,body.tt-open #dock,body.tt-open #tools,body.tt-open #talk,body.tt-open #go,body.tt-open #stick,body.tt-open #hint,body.tt-open #pin{visibility:hidden}
+@media(max-width:620px){.tt-bar b{font-size:14px;letter-spacing:.4px}.tt-bar i{font-size:13px}.tt-actions .btn{padding:6px 9px;font-size:12px}.tt-tip{font-size:11px}}
+`
+
+  /* ── 9. Старт ───────────────────────────────────────────────────────────── */
+  /* Прогон без кадров: тем же шагом физики, что и в игре — для проверок. */
+  api.advance = function (sec) {
+    let left = Math.min(180, sec)
+    while (left > 0) { simulate(1 / 120); left -= 1 / 120 }
+    if (ctx) draw(1 / 120)
+    return api.state()
+  }
+  api.state = () => ({
+    state: G.state, score: G.score.slice(), serve: G.serve, over: G.over,
+    ball: { x: ball.p.x, y: ball.p.y, z: ball.p.z }
+  })
+  try { boot() } catch (e) { if (typeof console !== 'undefined' && console.warn) console.warn('tt:', e && e.message || e) }
+  return api
+})()
+if (typeof window !== 'undefined') window.VINT_TT = TT
+
 const surface=$('#world'),mode=$('#switch'),places=$('#places'),hint=$('#hint'),stick=$('#stick'),key=new Set()
 /* Кнопка «Перейти к туру» в центре панорамы: показывает, что 3D ещё грузится,
    и остаётся единственным входом в прогулку, пока модель не готова. */
@@ -2517,8 +3304,9 @@ function floorAt(x,y){
 }
 function move(dx,dy){
  const h=floorAt(px,py)
- if(Math.abs(floorAt(px+dx,py)-h)<=15)px+=dx
- if(Math.abs(floorAt(px,py+dy)-floorAt(px,py))<=15)py+=dy
+ const solid=TT&&TT.blocked&&TT.blocked(px+dx,py+dy)
+ if(Math.abs(floorAt(px+dx,py)-h)<=15&&!solid)px+=dx
+ if(Math.abs(floorAt(px,py+dy)-floorAt(px,py))<=15&&!solid)py+=dy
 }
 function zone(){
  if(px< -3.63)return py<3.56&&px< -23?6:py<7.4&&px> -16.4?3:1
@@ -2545,6 +3333,7 @@ function enter(i){
 }
 function leave(){
  walking=false;cancelAnimationFrame(raf);key.clear();document.body.classList.remove('walking')
+ if(TT&&TT.hide)TT.hide()
  if(document.pointerLockElement===surface)document.exitPointerLock()
  if(!mode.disabled)mark('Ходить',true);else mode.textContent='Ходить';go(current===2?2:[1,3,6].includes(current)?1:0)
 }
@@ -2552,6 +3341,7 @@ function loop(now){
  if(!walking)return
  raf=requestAnimationFrame(loop)
  let dt=Math.min(.045,(now-prev)/1000);prev=now
+ if(TT&&TT.busy){dirty=true;return}
  if(!box.hidden){key.clear();return}
  const down=(a,b)=>Number(key.has(a)||key.has(b))
  let f=down('KeyW','ArrowUp')-down('KeyS','ArrowDown')-joyY
@@ -2565,6 +3355,7 @@ function loop(now){
  }
  const h=1.56+(floorAt(px,py)-100)/50
  if(Math.abs(eye-h)>.001){eye+=(h-eye)*(1-Math.exp(-dt*17));dirty=true}
+ if(TT&&TT.frame)TT.frame({px:px,py:py,eye:eye,angle:angle,tilt:tilt,aspect:surface.width/Math.max(1,surface.height),w:innerWidth,h:innerHeight})
  if(dirty){dirty=false;engine()}
 }
 function look(dx,dy){
@@ -2585,6 +3376,7 @@ stick.onpointermove=e=>{
 function reset(){key.clear();joyX=joyY=0;stick.firstElementChild.style.transform=''}
 stick.onlostpointercapture=reset;window.addEventListener('blur',reset)
 window.addEventListener('keydown',e=>{
+ if(TT&&TT.busy)return
  if(!walking||e.metaKey||e.ctrlKey||e.altKey||!box.hidden||document.body.classList.contains('club-open'))return
  if(e.code==='KeyF'&&current<3&&!e.repeat){if(lock)document.exitPointerLock();room=current;talk(people[current][0]);return}
  if(/^(Key[WASDQE]|Arrow.*|Shift.*)$/.test(e.code)){e.preventDefault();key.add(e.code)}
@@ -2642,6 +3434,7 @@ async function prepare(){
  const slots=attr.map(([name])=>gl.getAttribLocation(program,name));slots.forEach(i=>gl.enableVertexAttribArray(i))
  const uniform=n=>gl.getUniformLocation(program,n),pos=uniform('eye'),cam=uniform('cam'),mapped=uniform('mapped'),resLoc=uniform('res')
 const meshes=[]
+let ttProp=null
 /* Модель может приехать позже: в лёгкой сборке список пуст, а файл догружается фоном. */
 const LAZY=1
 /* Точный размер файла модели: у gzip-ответа content-length меньше, чем реально придёт байт. */
@@ -2662,6 +3455,7 @@ async function addMeshes(list){
  }
 }
 await addMeshes([])
+ try{ttProp=TT.attach(gl)}catch(e){console.warn('стол:',e&&e.message||e)}
  engine=()=>{
   const scale=Math.min(1.7,devicePixelRatio,2100/Math.max(innerWidth,innerHeight))
   const w=Math.round(innerWidth*scale),h=Math.round(innerHeight*scale)
@@ -2672,6 +3466,12 @@ await addMeshes([])
    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1f(mapped,flag)
    attr.forEach(([,size,type,norm,offset],j)=>gl.vertexAttribPointer(slots[j],size,type,norm,18,offset))
    gl.drawArrays(gl.TRIANGLES,0,count)
+  }
+  /* стол для настольного тенниса — своя геометрия тем же шейдером */
+  if(ttProp){
+   gl.bindBuffer(gl.ARRAY_BUFFER,ttProp.buf);gl.bindTexture(gl.TEXTURE_2D,ttProp.tex);gl.uniform1f(mapped,0)
+   attr.forEach(([,size,type,norm,offset],j)=>gl.vertexAttribPointer(slots[j],size,type,norm,18,offset))
+   gl.drawArrays(gl.TRIANGLES,0,ttProp.count)
   }
   if(gl.getError()!==gl.NO_ERROR){leave();mode.textContent='Ошибка 3D';mode.disabled=true;unmark()}
  }
