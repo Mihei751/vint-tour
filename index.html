@@ -31,6 +31,26 @@ body{margin:0;background:#101925;color:white;font:16px system-ui}canvas,body:aft
 #tools{position:fixed;right:4%;top:4%;z-index:3;display:flex;gap:6px;align-items:center}
 #places{border:1px solid #ffffff50;border-radius:24px;background:#101c2ef2;color:white;padding:11px;font:600 14px system-ui;max-width:53vw}
 #switch{margin:0;background:#cbff65;color:#102033}
+
+/* Кнопка «Перейти к туру» поверх панорамы: пока модель грузится, в центре видно,
+   что тур вот-вот откроется, и панорамой уже можно пользоваться. */
+#go{display:none;position:fixed;z-index:4;left:50%;top:46%;transform:translate(-50%,-50%);align-items:center;gap:12px;border:0;border-radius:999px;padding:18px 30px 21px;font:800 17px system-ui;letter-spacing:.2px;color:#0d1726;background:#cbff65;box-shadow:0 16px 46px #0000005e,inset 0 0 0 1px #ffffff4d;cursor:pointer;white-space:nowrap;transition:transform .16s,box-shadow .16s,background .2s,color .2s}
+#go.on{display:flex}
+#go.off{display:none}
+#go.ready b{display:none}
+#go span{display:block}
+#go b{font:800 14px system-ui;color:#0d1726;opacity:.66;min-width:38px;text-align:right}
+#go u{position:absolute;left:18px;right:18px;bottom:9px;height:3px;border-radius:3px;background:#0d17262e;overflow:hidden}
+#go u:after{content:'';display:block;height:100%;width:var(--p,0%);border-radius:3px;background:#0d1726;transition:width .22s}
+#go:hover{transform:translate(-50%,-50%) scale(1.045);box-shadow:0 22px 56px #00000077,inset 0 0 0 1px #ffffff66}
+#go:disabled{cursor:progress;color:#e7f0fb;background:#0e1a2ae6;box-shadow:0 12px 34px #00000047,inset 0 0 0 1px #ffffff24}
+#go:disabled b{color:#cbff65;opacity:1}
+#go:disabled u{background:#ffffff24}
+#go:disabled u:after{background:#cbff65}
+#go.ready{padding:18px 32px}
+#go.ready u{display:none}
+.walking #go,body.club-open #go,.host #go{display:none!important}
+@media(max-width:700px),(max-height:640px){#go{top:42%;font:800 15px system-ui;padding:15px 24px 18px}#go.ready{padding:15px 26px}}
 #hint{position:fixed;top:5%;left:4%;pointer-events:none;font:600 13px system-ui;text-shadow:0 2px 4px #101925}
 #stick{position:fixed;bottom:5%;left:4%;width:104px;height:104px;border-radius:100%;border:1px solid #fff9;touch-action:none;background:#10192560;z-index:2}
 #stick i{display:block;border-radius:100%;background:#cbff65;width:38px;height:38px;margin:33px}
@@ -408,6 +428,7 @@ body.club-open #dock,body.club-open #tools,body.club-open header,body.club-open 
 
 </style>
 <aside id="backup"></aside><div id="boot" role="status"><b>ВИНТ</b><i></i><span>Загружаю тур…</span></div><canvas></canvas><canvas id="world"></canvas><canvas id="portrait"></canvas><button id="pin" hidden>●　Поговорить</button><header><strong>ВИНТ</strong>ЧИТА　/　ТУР 360° · 1.0</header><aside id="talk" aria-label="С кем поговорить"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>Поговорить</i></aside><aside id="dock" aria-label="Разделы клуба"><button data-open="admin" aria-label="Администратор и справочник клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 11h8"/></svg><span>Администратор</span></button><button data-open="games" aria-label="Каталог настольных игр"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M12 11.5v8.5M4 8.5 12 13l8-4.5M9 6.2l6 3.4"/></svg><span>Игры</span></button><button data-open="pano" aria-label="Панорамы клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.6 4 3.6 14 0 18M12 3c-3.6 4-3.6 14 0 18"/></svg><span>Панорамы</span></button><button data-open="booking" aria-label="Запись и оплата"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v14H4z"/><path d="M4 10h16M8 3v4M16 3v4M8 15h4"/></svg><span>Запись</span></button><button data-open="minor" aria-label="Разрешение для несовершеннолетних"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12.5l2 2 4-4.5"/></svg><span>Разрешение</span></button><button data-open="coaches" aria-label="Инструкторы"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M2 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 11a3 3 0 1 0 0-6M17 14.5c2.6.4 4.5 2.2 4.5 5"/></svg><span>Инструкторы</span></button><button data-open="orders" aria-label="Мои записи"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/></svg><span>Мои записи</span><b id="dockOrders" class="badge" hidden></b></button></aside><aside id="tools"><select id="places" aria-label="Перейти в зону"></select><button id="switch" disabled>Загрузка 3D…</button></aside>
+<button id="go" disabled aria-live="polite"><span>Тур загружается</span><b>0%</b><u></u></button>
 <aside id="hint">ВИНТ　 /　 WASD · ходьба　 ↔ · поворот　 Мышь · потяните для обзора</aside>
 <aside id="stick"><i></i></aside><section><article hidden></article><div></div><small>Потяните панораму для обзора</small><nav></nav></section>
 <div id="club" hidden role="dialog" aria-modal="true" aria-label="Клуб ВИНТ"></div>
@@ -2348,6 +2369,22 @@ let x,y;for(const surface of [c,$("#backup")]){surface.onpointerdown=e=>{surface
 })();
 
 const surface=$('#world'),mode=$('#switch'),places=$('#places'),hint=$('#hint'),stick=$('#stick'),key=new Set()
+/* Кнопка «Перейти к туру» в центре панорамы: показывает, что 3D ещё грузится,
+   и остаётся единственным входом в прогулку, пока модель не готова. */
+const cta=$('#go'),hasCta=!!(cta&&cta.classList&&cta.style&&cta.children&&cta.children.length>1)
+function mark(text,done,pct){
+ mode.textContent=text
+ if(!hasCta)return
+ cta.classList.add('on');cta.classList.remove('off')
+ cta.disabled=!done;cta.classList.toggle('ready',!!done)
+ cta.firstElementChild.textContent=done?'Перейти к туру':'Тур загружается'
+ cta.children[1].textContent=done?'':Math.round(pct||0)+'%'
+ cta.setAttribute('aria-label',done?'Перейти к туру: трёхмерная прогулка по клубу':'Тур загружается, '+Math.round(pct||0)+' процентов')
+ if(!done)cta.style.setProperty('--p',Math.round(pct||0)+'%')
+ syncCta()
+}
+function unmark(){if(hasCta)cta.classList.add('off')}
+if(hasCta)cta.onclick=()=>{if(cta.disabled||walking)return;enter(room>=0&&room<3?room:0)}
 const stops=[['Ресепшен',-.55,10.65,-2.55],['Батутный зал',-10,11,3.05],['Лофт',3.6,4.3,-.5],['Тренажёрный зал',-8,4,3.14],['Мужская раздевалка',3.25,16.5,1.57],['Женская раздевалка',6.7,16.5,1.57],['Детская зона',-26.7,2.5,-1.3],['У лестницы',-5.85,14.6,1.57],['Вход в кабинет',-1,14,1.57]]
 let walking=false,engine,px,py,eye,angle,tilt,joyX=0,joyY=0,prev=0,dirty=true,current=-1,raf,lock=false
 const bytes=s=>Uint8Array.from(atob(s),ch=>ch.charCodeAt(0))
@@ -2379,7 +2416,7 @@ function actions(){
 function enter(i){
  if(!engine)return
  endHost();walking=true;document.body.classList.add('walking')
- mode.textContent='Панорамы';current=-1
+ mode.textContent='Панорамы';unmark();current=-1
  ;[,px,py,angle]=stops[i];tilt=-.1
  eye=1.56+(floorAt(px,py)-100)/50
  dirty=true;prev=0;actions();cancelAnimationFrame(raf);raf=requestAnimationFrame(loop)
@@ -2387,7 +2424,7 @@ function enter(i){
 function leave(){
  walking=false;cancelAnimationFrame(raf);key.clear();document.body.classList.remove('walking')
  if(document.pointerLockElement===surface)document.exitPointerLock()
- mode.textContent='Ходить';go(current===2?2:[1,3,6].includes(current)?1:0)
+ if(!mode.disabled)mark('Ходить',true);else mode.textContent='Ходить';go(current===2?2:[1,3,6].includes(current)?1:0)
 }
 function loop(now){
  if(!walking)return
@@ -2514,13 +2551,13 @@ await addMeshes([])
    attr.forEach(([,size,type,norm,offset],j)=>gl.vertexAttribPointer(slots[j],size,type,norm,18,offset))
    gl.drawArrays(gl.TRIANGLES,0,count)
   }
-  if(gl.getError()!==gl.NO_ERROR){leave();mode.textContent='Ошибка 3D';mode.disabled=true}
+  if(gl.getError()!==gl.NO_ERROR){leave();mode.textContent='Ошибка 3D';mode.disabled=true;unmark()}
  }
-surface.onwebglcontextlost=()=>{leave();mode.textContent='3D недоступно';mode.disabled=true}
+surface.onwebglcontextlost=()=>{leave();mode.textContent='3D недоступно';mode.disabled=true;unmark()}
 /* Догрузка модели фоном: сначала открываются панорамы, 3D подключается следом. */
 if(!meshes.length&&LAZY){
  try{
-  mode.textContent='Загрузка 3D…'
+  mark('Загрузка 3D…',false,0)
   const res=await fetch('tour3d.json',{cache:'force-cache'})
   if(!res.ok)throw Error('HTTP '+res.status)
   let list
@@ -2530,7 +2567,7 @@ if(!meshes.length&&LAZY){
    for(;;){
     const chunk=await reader.read();if(chunk.done)break
     parts.push(chunk.value);got+=chunk.value.length
-    mode.textContent='Загрузка 3D · '+Math.min(99,Math.round(got/size*100))+'%'
+    mark('Загрузка 3D · '+Math.min(99,Math.round(got/size*100))+'%',false,Math.min(99,got/size*100))
    }
    list=JSON.parse(await new Blob(parts).text())
   }else list=await res.json()
@@ -2539,12 +2576,22 @@ if(!meshes.length&&LAZY){
 }
 if(meshes.length){
  mode.disabled=false
- if(LAZY)mode.textContent='Ходить'
+ if(LAZY)mark('Ходить',true)
  else if(room===0&&box.hidden)enter(0)
  else mode.textContent='Ходить'
-}else{mode.disabled=true;mode.textContent='3D недоступно'}
+}else{mode.disabled=true;mode.textContent='3D недоступно';unmark()}
 }
-prepare().catch(e=>{console.warn(e);mode.textContent='3D недоступно';mode.disabled=true})
+prepare().catch(e=>{console.warn(e);mode.textContent='3D недоступно';mode.disabled=true;unmark()})
+/* Кнопка в центре не мешает диалогам: пока открыт разговор, она уходит. */
+function syncCta(){
+ if(!hasCta||!cta.classList.contains('on'))return
+ cta.classList.toggle('off',!box.hidden||walking||document.body.classList.contains('host'))
+}
+if(typeof MutationObserver==='function'){
+ new MutationObserver(syncCta).observe(box,{attributes:true,attributeFilter:['hidden']})
+ new MutationObserver(syncCta).observe(document.body,{attributes:true,attributeFilter:['class']})
+}
+syncCta()
 
 })()
 </script></html>
