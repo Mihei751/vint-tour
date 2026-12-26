@@ -38,6 +38,28 @@ body{margin:0;background:#101925;color:white;font:16px system-ui}canvas,body:aft
 #go.on{display:flex}
 #go.off{display:none}
 #go.ready b{display:none}
+#dock button[data-open="arena"]{border-color:#cbff65a6;background:#16240feb;color:#dffbb4}
+#dock button[data-open="arena"]:hover{background:#cbff65;color:#0d1726}
+
+/* Игра поверх тура: свой экран, тур под ним замирает. */
+.arena-overlay{position:fixed;inset:0;z-index:9;display:flex;flex-direction:column;background:#0a1017}
+.arena-overlay[hidden]{display:none}
+.arena-bar{display:flex;align-items:center;gap:10px;flex:none;padding:9px 14px;background:#0d1726;border-bottom:1px solid #ffffff14}
+.arena-bar b{font:italic 900 18px Arial;color:#cbff65;letter-spacing:1px}
+.arena-bar i{font:600 12px system-ui;color:#8fa2b8;font-style:normal}
+.arena-actions{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.arena-stage{position:relative;flex:1;min-height:0;background:#0a1017}
+.arena-stage:fullscreen{background:#000}
+.arena-frame{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+.arena-load{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center;color:#dae7f7}
+.arena-load b{font:italic 900 30px Arial;color:#cbff65;letter-spacing:1px}
+.arena-load span{font:600 13.5px system-ui;color:#9fb0c4;line-height:1.55;max-width:470px}
+.arena-load a{color:#cbff65}
+.arena-load i{position:relative;width:132px;height:3px;border-radius:3px;background:#ffffff1f;overflow:hidden}
+.arena-load i:after{content:'';position:absolute;top:0;left:0;width:44%;height:100%;border-radius:3px;background:#cbff65;animation:bootrun 1.15s ease-in-out infinite}
+.arena-load .btn{margin-top:4px}
+body.arena-open section,body.arena-open header,body.arena-open #dock,body.arena-open #tools,body.arena-open #talk,body.arena-open #go,body.arena-open #stick,body.arena-open #hint,body.arena-open #pin{visibility:hidden}
+@media(max-width:560px){.arena-bar i{display:none}.arena-load b{font:italic 900 22px Arial}}
 #go span{display:block}
 #go b{font:800 14px system-ui;color:#0d1726;opacity:.66;min-width:38px;text-align:right}
 #go u{position:absolute;left:18px;right:18px;bottom:9px;height:3px;border-radius:3px;background:#0d17262e;overflow:hidden}
@@ -429,7 +451,7 @@ body.club-open #dock,body.club-open #tools,body.club-open header,body.club-open 
 @page{size:A4;margin:16mm 15mm}
 
 </style>
-<aside id="backup"></aside><div id="boot" role="status"><b>ВИНТ</b><i></i><span>Загружаю тур…</span></div><canvas></canvas><canvas id="world"></canvas><canvas id="portrait"></canvas><button id="pin" hidden>●　Поговорить</button><header><strong>ВИНТ</strong>ЧИТА　/　ТУР 360° · 1.0</header><aside id="talk" aria-label="С кем поговорить"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>Поговорить</i></aside><aside id="dock" aria-label="Разделы клуба"><button data-open="admin" aria-label="Администратор и справочник клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 11h8"/></svg><span>Администратор</span></button><button data-open="games" aria-label="Каталог настольных игр"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M12 11.5v8.5M4 8.5 12 13l8-4.5M9 6.2l6 3.4"/></svg><span>Игры</span></button><button data-open="pano" aria-label="Панорамы клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.6 4 3.6 14 0 18M12 3c-3.6 4-3.6 14 0 18"/></svg><span>Панорамы</span></button><button data-open="booking" aria-label="Запись и оплата"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v14H4z"/><path d="M4 10h16M8 3v4M16 3v4M8 15h4"/></svg><span>Запись</span></button><button data-open="minor" aria-label="Разрешение для несовершеннолетних"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12.5l2 2 4-4.5"/></svg><span>Разрешение</span></button><button data-open="coaches" aria-label="Инструкторы"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M2 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 11a3 3 0 1 0 0-6M17 14.5c2.6.4 4.5 2.2 4.5 5"/></svg><span>Инструкторы</span></button><button data-open="orders" aria-label="Мои записи"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/></svg><span>Мои записи</span><b id="dockOrders" class="badge" hidden></b></button></aside><aside id="tools"><select id="places" aria-label="Перейти в зону"></select><button id="switch" disabled>Загрузка 3D…</button></aside>
+<aside id="backup"></aside><div id="boot" role="status"><b>ВИНТ</b><i></i><span>Загружаю тур…</span></div><canvas></canvas><canvas id="world"></canvas><canvas id="portrait"></canvas><button id="pin" hidden>●　Поговорить</button><header><strong>ВИНТ</strong>ЧИТА　/　ТУР 360° · 1.0</header><aside id="talk" aria-label="С кем поговорить"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>Поговорить</i></aside><aside id="dock" aria-label="Разделы клуба"><button data-open="arena" aria-label="Сыграть в VINT-Arena"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h10a4 4 0 0 1 3.9 4.9l-.8 4A2.5 2.5 0 0 1 15.9 18l-1.4-1.6H9.5L8.1 18a2.5 2.5 0 0 1-4.2-1.1l-.8-4A4 4 0 0 1 7 8z"/><path d="M8 12h2M9 11v2M14.5 12h.01M16 13.5h.01"/></svg><span>Сыграть в VINT-Arena</span></button><button data-open="admin" aria-label="Администратор и справочник клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 11h8"/></svg><span>Администратор</span></button><button data-open="games" aria-label="Каталог настольных игр"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M12 11.5v8.5M4 8.5 12 13l8-4.5M9 6.2l6 3.4"/></svg><span>Игры</span></button><button data-open="pano" aria-label="Панорамы клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.6 4 3.6 14 0 18M12 3c-3.6 4-3.6 14 0 18"/></svg><span>Панорамы</span></button><button data-open="booking" aria-label="Запись и оплата"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v14H4z"/><path d="M4 10h16M8 3v4M16 3v4M8 15h4"/></svg><span>Запись</span></button><button data-open="minor" aria-label="Разрешение для несовершеннолетних"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12.5l2 2 4-4.5"/></svg><span>Разрешение</span></button><button data-open="coaches" aria-label="Инструкторы"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M2 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 11a3 3 0 1 0 0-6M17 14.5c2.6.4 4.5 2.2 4.5 5"/></svg><span>Инструкторы</span></button><button data-open="orders" aria-label="Мои записи"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/></svg><span>Мои записи</span><b id="dockOrders" class="badge" hidden></b></button></aside><aside id="tools"><select id="places" aria-label="Перейти в зону"></select><button id="switch" disabled>Загрузка 3D…</button></aside>
 <button id="go" class="on wait" disabled aria-live="polite"><span>Тур загружается</span><b></b><u></u></button>
 <aside id="hint">ВИНТ　 /　 WASD · ходьба　 ↔ · поворот　 Мышь · потяните для обзора</aside>
 <aside id="stick"><i></i></aside><section><article hidden></article><div></div><small>Потяните панораму для обзора</small><nav></nav></section>
@@ -2320,6 +2342,94 @@ let x,y;for(const surface of [c,$("#backup")]){surface.onpointerdown=e=>{surface
     if (window.VINT_TOUR_RESUME) window.VINT_TOUR_RESUME();
   }
 
+  /* ── VINT-Arena: игра по батутному залу открывается поверх тура ─────── */
+  const ARENA = 1, ARENA_SRC = 'arena/index.html';
+  let arenaEl = null, arenaForced = false;
+  function arenaShell() {
+    if (arenaEl && document.body.contains(arenaEl)) return arenaEl;
+    const el = document.createElement('div');
+    el.id = 'arenaOverlay';
+    el.className = 'arena-overlay';
+    el.hidden = true;
+    el.innerHTML = '<div class="arena-bar"><b>VINT-Arena</b><i>батутный зал · масштаб 1:4</i>' +
+      '<span class="arena-actions">' +
+      '<button class="btn ghost sm" data-arena="fullscreen">Во весь экран</button>' +
+      '<a class="btn ghost sm" href="' + ARENA_SRC + '" target="_blank" rel="noopener">В новой вкладке</a>' +
+      '<button class="btn ghost sm" data-arena="close">Закрыть игру</button></span></div>' +
+      '<div class="arena-stage"></div>';
+    document.body.appendChild(el);
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest ? e.target.closest('[data-arena]') : null;
+      if (!b) return;
+      const act = b.dataset.arena;
+      if (act === 'close') arenaClose();
+      else if (act === 'force') { arenaForced = true; arenaStart(el); }
+      else if (act === 'fullscreen') {
+        const st = el.querySelector('.arena-stage');
+        if (!st || !st.requestFullscreen) return;
+        const p = st.requestFullscreen();
+        if (p && p.catch) p.catch(() => {});
+      }
+    });
+    arenaEl = el;
+    return el;
+  }
+  function arenaStart(el) {
+    const stage = el.querySelector('.arena-stage');
+    if (!stage || stage.querySelector('iframe')) return;
+    stage.innerHTML = '<div class="arena-load"><b>Загружаю VINT-Arena</b><i></i>' +
+      '<span>Движок Godot и батутный зал — около 40 МБ. Первый раз страница качает их, ' +
+      'дальше браузер берёт из кэша; в самой игре прогресс виден на её полосе.</span></div>';
+    const f = document.createElement('iframe');
+    f.className = 'arena-frame';
+    f.title = 'VINT-Arena — игра по батутному залу';
+    f.setAttribute('allow', 'fullscreen; gamepad; autoplay; pointer-lock');
+    f.addEventListener('load', () => {
+      const l = stage.querySelector('.arena-load');
+      if (l) l.remove();
+      try { f.focus(); } catch (e) {}
+    });
+    f.src = ARENA_SRC;
+    stage.appendChild(f);
+  }
+  function arenaOpen() {
+    const el = arenaShell();
+    const stage = el.querySelector('.arena-stage');
+    el.hidden = false;
+    document.body.classList.add('arena-open');
+    if (document.exitPointerLock) document.exitPointerLock();
+    const f = stage && stage.querySelector('iframe');
+    if (!ARENA) {
+      if (stage && !f) stage.innerHTML = '<div class="arena-load"><b>Игра живёт на сайте</b><i></i>' +
+        '<span>В одном файле для показа её нет: движок и модель зала занимают около 40 МБ. ' +
+        'Откройте <a href="https://mihei751.github.io/vint-tour/#arena">сайт тура</a> — кнопка «Сыграть в VINT-Arena» стоит в меню разделов.</span></div>';
+      return;
+    }
+    const coarse = window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
+    if (coarse && !arenaForced && !f) {
+      if (stage) stage.innerHTML = '<div class="arena-load"><b>Игра для компьютера</b><i></i>' +
+        '<span>Управление — клавиатура и мышь: WASD и мышь, пробел — прыжок, Ctrl гасит отскок на батуте, ' +
+        'ЛКМ — выстрел, F возвращает на предыдущую опору. На телефоне игра откроется, но играть будет нечем.</span>' +
+        '<button class="btn" data-arena="force">Всё равно открыть</button></div>';
+      return;
+    }
+    arenaStart(el);
+    try { history.replaceState(null, '', '#arena'); } catch (e) {}
+  }
+  function arenaClose() {
+    const el = arenaEl;
+    if (!el) return;
+    if (document.fullscreenElement) { try { document.exitFullscreen(); } catch (e) {} }
+    const f = el.querySelector('iframe');
+    if (f) f.remove();
+    const st = el.querySelector('.arena-stage');
+    if (st) st.innerHTML = '';
+    el.hidden = true;
+    document.body.classList.remove('arena-open');
+    try { history.replaceState(null, '', '#'); } catch (e) {}
+  }
+  const arena = { open: arenaOpen, close: arenaClose };
+
   function boot() {
     const el = root();
     if (!el) return;
@@ -2332,16 +2442,20 @@ let x,y;for(const surface of [c,$("#backup")]){surface.onpointerdown=e=>{surface
       dock.dataset.bound = '1';
       dock.addEventListener('click', (e) => {
         const b = e.target.closest('[data-open]');
-        if (b) open(b.dataset.open);
+        if (!b) return;
+        if (b.dataset.open === 'arena') { arenaOpen(); return; }
+        open(b.dataset.open);
       });
     }
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && arenaEl && !arenaEl.hidden) { e.stopPropagation(); e.preventDefault(); arenaClose(); return; }
       if (e.key !== 'Escape' || !el.classList.contains('open')) return;
       const box = document.getElementById('panoBox');
       if (box && box.classList.contains('pano-zoom')) { e.stopPropagation(); e.preventDefault(); panoZoom(false); return; }
       e.stopPropagation(); close();
     });
     const h = (location.hash || '').replace('#', '');
+    if (h === 'arena') { arenaOpen(); return; }
     if (/^(admin|games|pano|photos|coaches|minor|booking|orders|game|coach)(\/|$)/.test(h)) {
       const [v, id] = h.split('/');
       open(v, id);
@@ -2361,6 +2475,8 @@ let x,y;for(const surface of [c,$("#backup")]){surface.onpointerdown=e=>{surface
       covers: Object.keys(COVERS), clips: Object.keys(CLIPS), posters: Object.keys(POSTERS)
     }
   };
+  api.arena = arena;
+  window.VINT_ARENA = arena;
   window.VINT_CLUB = api;
   window.VINT_DOC = api.doc;
 
