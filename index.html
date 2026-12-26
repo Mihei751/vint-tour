@@ -2485,6 +2485,8 @@ async function prepare(){
 const meshes=[]
 /* Модель может приехать позже: в лёгкой сборке список пуст, а файл догружается фоном. */
 const LAZY=1
+/* Точный размер файла модели: у gzip-ответа content-length меньше, чем реально придёт байт. */
+const EXPECTED=6200768
 async function addMeshes(list){
  for(const [data,src] of list){
   const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf)
@@ -2522,7 +2524,7 @@ if(!meshes.length&&LAZY){
   const res=await fetch('tour3d.json',{cache:'force-cache'})
   if(!res.ok)throw Error('HTTP '+res.status)
   let list
-  const size=+res.headers.get('content-length')||0
+  const size=EXPECTED||+res.headers.get('content-length')||0
   if(size&&res.body&&res.body.getReader){
    const reader=res.body.getReader(),parts=[];let got=0
    for(;;){
