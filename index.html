@@ -48,6 +48,7 @@ body{margin:0;background:#101925;color:white;font:16px system-ui}canvas,body:aft
 .arena-bar b{font:italic 900 18px Arial;color:#cbff65;letter-spacing:1px}
 .arena-bar i{font:600 12px system-ui;color:#8fa2b8;font-style:normal}
 .arena-actions{margin-left:auto;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.arena-overlay.no-game [data-arena=fullscreen],.arena-overlay.no-game .arena-actions a{display:none}
 .arena-stage{position:relative;flex:1;min-height:0;background:#0a1017}
 .arena-stage:fullscreen{background:#000}
 .arena-frame{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
@@ -2351,6 +2352,7 @@ let x,y;for(const surface of [c,$("#backup")]){surface.onpointerdown=e=>{surface
     el.id = 'arenaOverlay';
     el.className = 'arena-overlay';
     el.hidden = true;
+    el.classList.toggle('no-game', !ARENA);
     el.innerHTML = '<div class="arena-bar"><b>VINT-Arena</b><i>батутный зал · масштаб 1:4</i>' +
       '<span class="arena-actions">' +
       '<button class="btn ghost sm" data-arena="fullscreen">Во весь экран</button>' +
