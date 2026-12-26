@@ -2489,118 +2489,27 @@ let x,y;for(const surface of [c,$("#backup")]){surface.onpointerdown=e=>{surface
 })();
 
 /* ── Настольный теннис ──────────────────────────────────────────────────────
-   В зале у ресепшена стоит стол (в исходной модели его не было — рисуем сами
-   тем же шейдером, что и остальную сцену), над ним висит метка. Навели на стол
-   или подошли вплотную — появляется кнопка «Сыграть в теннис», она открывает
-   мини-игру поверх тура.
+   В зоне ожидания у ресепшена стоит настоящий синий стол из модели (2,74 ×
+   1,52 м, столешница на 0,76 м). Над ним висит метка: навели на стол или
+   подошли вплотную — появляется кнопка «Сыграть в теннис», она открывает
+   мини-игру поверх тура. Свой стол не рисуем: в сцене он уже есть.
 
-   Стол: мировые координаты в метрах, как у прогулки (x, y — пол, z — вверх).
-   Игра: своё поле в метрах, стол 2,74 × 1,525 м, сетка 15,25 см, ракетки по
-   краям; камера за своей ракеткой, перспектива считается вручную.
+   Координаты в метрах, как у прогулки (x, y — пол, z — вверх).
+   Игра: своё поле в метрах, сетка 15,25 см, ракетки по краям; камера за
+   своей ракеткой, перспектива считается вручную.
    ────────────────────────────────────────────────────────────────────────── */
 const TT = (function () {
   'use strict'
   const api = { ready: false, busy: false, open: false, aabb: null }
 
-  /* ── 1. Стол: положение в мире и геометрия ─────────────────────────────── */
-  const T = { x: -7.90, y: 5.80, top: 0.760, long: 2.74, wide: 1.525, net: 0.1525 }
-  const L = T.long * 500, W = T.wide * 500, H = T.top * 1000   // половина длины, половина ширины, высота в мм
-  const parts = []      // [cx,cy,cz, sx,sy,sz, r,g,b]
-  const tris = []       // [ax,ay,az, bx,by,bz, cx,cy,cz, r,g,b]
-  const box = (cx, cy, cz, sx, sy, sz, c) => parts.push([cx, cy, cz, sx, sy, sz, c[0], c[1], c[2]])
-  const ballModel = (cx, cy, cz, rad, c) => {
-    const p = [[rad, 0, 0], [-rad, 0, 0], [0, rad, 0], [0, -rad, 0], [0, 0, rad], [0, 0, -rad]]
-    const faces = [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4], [2, 0, 5], [1, 2, 5], [3, 1, 5], [0, 3, 5]]
-    for (const f of faces) {
-      const a = p[f[0]], b = p[f[1]], d = p[f[2]]
-      tris.push([cx + a[0], cy + a[1], cz + a[2], cx + b[0], cy + b[1], cz + b[2],
-        cx + d[0], cy + d[1], cz + d[2], c[0], c[1], c[2]])
-    }
-  }
-  const BLUE = [26, 74, 112], BLUE2 = [19, 55, 88], WHITE = [236, 242, 248],
-    STEEL = [66, 74, 84], DARK = [21, 25, 31], RED = [186, 44, 38],
-    WOOD = [150, 108, 66], BALL = [252, 238, 176]
-  box(0, 0, H - 14, L * 2, W * 2, 20, BLUE)                    // столешница
-  box(0, 0, H - 36, L * 2 - 26, W * 2 - 26, 20, BLUE2)         // торец
-  for (const s of [-1, 1]) {                                   // белые линии по краям
-    box(0, s * (W - 12), H + 1, L * 2, 22, 4, WHITE)
-    box(s * (L - 12), 0, H + 1, 22, W * 2, 4, WHITE)
-  }
-  box(0, 0, H + 1, L * 2 - 40, 3, 4, WHITE)                    // центральная линия
-  box(0, 0, H + T.net * 500, 4, W * 2 + 24, T.net * 1000, DARK)     // сетка
-  box(0, 0, H + T.net * 1000, 7, W * 2 + 24, 14, WHITE)             // белая кромка
-  for (const s of [-1, 1]) box(0, s * (W + 16), H + T.net * 500, 12, 12, T.net * 1000 + 20, STEEL)
-  for (const sx of [-1, 1]) for (const sy of [-1, 1]) box(sx * (L - 210), sy * (W - 230), H / 2, 44, 44, H, STEEL)
-  for (const sy of [-1, 1]) box(0, sy * (W - 230), 190, L * 2 - 380, 26, 26, STEEL)
-  box(0, 0, 240, L * 2 - 520, 26, 22, STEEL)                   // стяжка
-  for (const [px, py, c] of [[L - 520, W - 430, RED], [-L + 480, -W + 400, DARK]]) {
-    box(px, py, H + 8, 150, 158, 12, c)                        // накладка ракетки
-    box(px, py - 112, H + 8, 30, 76, 12, WOOD)                 // ручка
-  }
-  ballModel(240, -150, H + 22, 20, BALL)                       // шарик на столе
-
-  /* Упакованные вершины: позиция (мм, int16), цвет (rgba, uint8),
-     нормаль (int8), uv (int16) — тот же формат, что у сцены прогулки. */
-  function build(ground) {
-    const g0 = (ground || 0) * 1000
-    const v = []      // [x,y,z, r,g,b,a, nx,ny,nz]
-    const vert = (x, y, z, n, c) => v.push([x, y, z, c[0], c[1], c[2], 0, n[0], n[1], n[2]])
-    const ox = T.x * 1000, oy = T.y * 1000
-    for (const p of parts) {
-      const [cx, cy, cz, sx, sy, sz, r, g, b] = p
-      const c = [r, g, b]
-      const x0 = ox + cx - sx / 2, x1 = ox + cx + sx / 2
-      const y0 = oy + cy - sy / 2, y1 = oy + cy + sy / 2
-      const z0 = g0 + cz - sz / 2, z1 = g0 + cz + sz / 2
-      const face = (n, a, b2, c2, d) => {
-        vert(a[0], a[1], a[2], n, c); vert(b2[0], b2[1], b2[2], n, c); vert(c2[0], c2[1], c2[2], n, c)
-        vert(a[0], a[1], a[2], n, c); vert(c2[0], c2[1], c2[2], n, c); vert(d[0], d[1], d[2], n, c)
-      }
-      face([0, 0, 127], [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1])
-      face([0, 0, -127], [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0])
-      face([0, 127, 0], [x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1])
-      face([0, -127, 0], [x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1])
-      face([127, 0, 0], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [x1, y0, z1])
-      face([-127, 0, 0], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], [x0, y0, z1])
-    }
-    for (const t of tris) {
-      const a = [ox + t[0], oy + t[1], g0 + t[2]], b2 = [ox + t[3], oy + t[4], g0 + t[5]], c2 = [ox + t[6], oy + t[7], g0 + t[8]]
-      const c = [t[9], t[10], t[11]]
-      const ux = b2[0] - a[0], uy = b2[1] - a[1], uz = b2[2] - a[2]
-      const wx = c2[0] - a[0], wy = c2[1] - a[1], wz = c2[2] - a[2]
-      let nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx
-      const len = Math.hypot(nx, ny, nz) || 1
-      const n = [Math.round(nx / len * 127), Math.round(ny / len * 127), Math.round(nz / len * 127)]
-      vert(a[0], a[1], a[2], n, c); vert(b2[0], b2[1], b2[2], n, c); vert(c2[0], c2[1], c2[2], n, c)
-    }
-    const buf = new ArrayBuffer(v.length * 18)
-    const dv = new DataView(buf)
-    for (let i = 0; i < v.length; i++) {
-      const o = i * 18, p = v[i]
-      dv.setInt16(o, Math.round(p[0]), true); dv.setInt16(o + 2, Math.round(p[1]), true); dv.setInt16(o + 4, Math.round(p[2]), true)
-      dv.setUint8(o + 6, p[3]); dv.setUint8(o + 7, p[4]); dv.setUint8(o + 8, p[5]); dv.setUint8(o + 9, p[6])
-      dv.setInt8(o + 10, p[7]); dv.setInt8(o + 11, p[8]); dv.setInt8(o + 12, p[9])
-      dv.setInt16(o + 14, 0, true); dv.setInt16(o + 16, 0, true)
-    }
-    return { raw: new Uint8Array(buf), count: v.length }
-  }
-
-  /* AABB для наведения: стол плюс немного воздуха, чтобы попадать курсором легко. */
-  api.aabb = [T.x - T.long / 2 - .2, T.y - T.wide / 2 - .2, -0.2, T.x + T.long / 2 + .2, T.y + T.wide / 2 + .2, 1.25]
-  api.center = { x: T.x, y: T.y, z: 1.02 }
+  /* ── 1. Стол: только габарит для наведения ─────────────────────────────── */
+  /* Настоящий стол в зоне ожидания ресепшена: синяя столешница 2,74 × 1,52 м
+     на высоте 0,76 м, длинная сторона вдоль оси Y. */
+  const T = { x: -1.09, y: 12.21, top: 0.760, long: 2.74, wide: 1.525 }
   api.table = T
-  api.blocked = (x, y) => Math.abs(x - T.x) < T.long / 2 + .18 && Math.abs(y - T.y) < T.wide / 2 + .18
-  api.attach = function (gl, ground) {
-    const g = build(ground)
-    const buf = gl.createBuffer()
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf)
-    gl.bufferData(gl.ARRAY_BUFFER, g.raw, gl.STATIC_DRAW)
-    const tex = gl.createTexture()
-    gl.bindTexture(gl.TEXTURE_2D, tex)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]))
-    api.triangles = g.count / 3
-    return { buf, count: g.count, tex, flag: 0 }
-  }
+  api.aabb = [T.x - T.wide / 2 - .12, T.y - T.long / 2 - .12, 0.55,
+              T.x + T.wide / 2 + .12, T.y + T.long / 2 + .12, 1.10]
+  api.center = { x: T.x, y: T.y, z: 1.06 }
 
   /* ── 2. Камера: те же формулы, что в шейдере прогулки ───────────────────── */
   function rayAt(cx, cy, cam) {
@@ -2932,7 +2841,8 @@ const TT = (function () {
     let rx = fz, ry = 0, rz = -fx
     const rl = Math.hypot(rx, ry, rz) || 1
     rx /= rl; ry /= rl; rz /= rl
-    basis = { cx, cy, cz, fx, fy, fz, rx, ry, rz, ux: ry * fz - rz * fy, uy: rz * fx - rx * fz, uz: rx * fy - ry * fx }
+    /* up = forward × right: иначе сцена рендерится вверх ногами */
+    basis = { cx, cy, cz, fx, fy, fz, rx, ry, rz, ux: fy * rz - fz * ry, uy: fz * rx - fx * rz, uz: fx * ry - fy * rx }
   }
   function pr(x, y, z) {
     const b = basis
@@ -3305,9 +3215,8 @@ function floorAt(x,y){
 }
 function move(dx,dy){
  const h=floorAt(px,py)
- const solid=TT&&TT.blocked&&TT.blocked(px+dx,py+dy)
- if(Math.abs(floorAt(px+dx,py)-h)<=15&&!solid)px+=dx
- if(Math.abs(floorAt(px,py+dy)-floorAt(px,py))<=15&&!solid)py+=dy
+ if(Math.abs(floorAt(px+dx,py)-h)<=15)px+=dx
+ if(Math.abs(floorAt(px,py+dy)-floorAt(px,py))<=15)py+=dy
 }
 function zone(){
  if(px< -3.63)return py<3.56&&px< -23?6:py<7.4&&px> -16.4?3:1
@@ -3435,7 +3344,6 @@ async function prepare(){
  const slots=attr.map(([name])=>gl.getAttribLocation(program,name));slots.forEach(i=>gl.enableVertexAttribArray(i))
  const uniform=n=>gl.getUniformLocation(program,n),pos=uniform('eye'),cam=uniform('cam'),mapped=uniform('mapped'),resLoc=uniform('res')
 const meshes=[]
-let ttProp=null
 /* Модель может приехать позже: в лёгкой сборке список пуст, а файл догружается фоном. */
 const LAZY=1
 /* Точный размер файла модели: у gzip-ответа content-length меньше, чем реально придёт байт. */
@@ -3456,7 +3364,6 @@ async function addMeshes(list){
  }
 }
 await addMeshes([])
- try{ttProp=TT.attach(gl,(floorAt(TT.table.x,TT.table.y)-100)/50)}catch(e){console.warn('стол:',e&&e.message||e)}
  engine=()=>{
   const scale=Math.min(1.7,devicePixelRatio,2100/Math.max(innerWidth,innerHeight))
   const w=Math.round(innerWidth*scale),h=Math.round(innerHeight*scale)
@@ -3467,12 +3374,6 @@ await addMeshes([])
    gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1f(mapped,flag)
    attr.forEach(([,size,type,norm,offset],j)=>gl.vertexAttribPointer(slots[j],size,type,norm,18,offset))
    gl.drawArrays(gl.TRIANGLES,0,count)
-  }
-  /* стол для настольного тенниса — своя геометрия тем же шейдером */
-  if(ttProp){
-   gl.bindBuffer(gl.ARRAY_BUFFER,ttProp.buf);gl.bindTexture(gl.TEXTURE_2D,ttProp.tex);gl.uniform1f(mapped,0)
-   attr.forEach(([,size,type,norm,offset],j)=>gl.vertexAttribPointer(slots[j],size,type,norm,18,offset))
-   gl.drawArrays(gl.TRIANGLES,0,ttProp.count)
   }
   if(gl.getError()!==gl.NO_ERROR){leave();mode.textContent='Ошибка 3D';mode.disabled=true;unmark()}
  }
