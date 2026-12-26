@@ -3753,7 +3753,7 @@ const HOOP = (function () {
   }
 
   function tick(dt) {
-    S.bounce += dt * 2.35
+    S.bounce += dt * 3.1
     /* Батут: плавный подъём-спуск, руки и мяч едут вместе с ним. */
     S.lift = 0.5 - 0.5 * Math.cos(S.bounce)
     S.hand = handAt()
