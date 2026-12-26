@@ -3185,6 +3185,1109 @@ body.tt-open section,body.tt-open header,body.tt-open #dock,body.tt-open #tools,
   return api
 })()
 if (typeof window !== 'undefined') window.VINT_TT = TT
+/* ── Баскетбол над шведской стенкой ─────────────────────────────────────────
+   В батутном зале на стене висят гимнастическая стенка и баскетбольное кольцо.
+   Над кольцом горит метка: навели курсор (или подошли вплотную) — появляется
+   кнопка «Сыграть в баскетбол», она открывает мини-игру поверх тура.
+
+   Физика и геометрия в метрах, как в прогулке: x, y — пол, z — вверх.
+   Кольцо в модели не восстановилось (фотограмметрия теряет тонкий обруч,
+   висящий в воздухе), поэтому его положение задано здесь явными числами:
+   над шведской стенкой, на 3,45 м, по центру щита. Меняется одной строкой.
+
+   Игра: стоишь на батуте, мяч в руках, батут сам подбрасывает. Потяни мяч и
+   отпусти — бросок. 60 секунд, 2 очка за попадание, 3 за «чистый» бросок,
+   серия из трёх добавляет очко. Лучший счёт запоминается.
+   ────────────────────────────────────────────────────────────────────────── */
+const HOOP = (function () {
+  'use strict'
+  const api = { ready: false, busy: false, open: false, aabb: null, at: { x: 0, y: 0, on: false } }
+
+  /* ── 1. Кольцо в зале ───────────────────────────────────────────────────── */
+  const G = {
+    /* Стена батутного зала, на которой висит кольцо. */
+    wallY: 17.50,
+    /* Щит: центр по x, плоскость, размеры. */
+    x: -10.10,
+    boardY: 17.38,
+    boardW: 1.06,
+    boardH: 0.72,
+    /* Кольцо: высота центра, вынос от щита, радиус, толщина прута. */
+    rimZ: 3.45,
+    rimR: 0.225,
+    rimTube: 0.011,
+    rimGap: 0.15,
+    /* Пол арены под кольцом и точка, с которой бросает посетитель. */
+    floorZ: 1.20,
+    standY: 13.90,
+    eyeH: 1.56,
+    /* Шведская стенка под кольцом (то, что видно в модели). */
+    barX: [-10.74, -9.46],
+    barZ: [1.45, 2.35]
+  }
+  G.rimY = G.boardY - G.rimGap - G.rimR
+  G.boardZ = [G.rimZ - 0.30, G.rimZ + 0.42]
+  api.geometry = G
+
+  const CENTER = { x: G.x, y: G.rimY, z: G.rimZ }
+  api.center = CENTER
+  api.aabb = [G.x - 0.62, G.boardY - 0.46, G.rimZ - 0.62,
+              G.x + 0.62, G.wallY + 0.10, G.rimZ + 0.62]
+
+  /* ── 2. Камера: те же формулы, что в шейдере прогулки ───────────────────── */
+  function rayAt(cx, cy, cam) {
+    const nx = (cx / cam.w) * 2 - 1, ny = 1 - (cy / cam.h) * 2
+    const xc = nx * cam.aspect / 1.27, yc = ny / 1.27
+    const ca = Math.cos(cam.angle), sa = Math.sin(cam.angle)
+    const ct = Math.cos(cam.tilt), st = Math.sin(cam.tilt)
+    const z = ct - st * yc, dz = st + ct * yc
+    return { x: z * ca + xc * sa, y: z * sa - xc * ca, z: dz }
+  }
+  function project(p, cam) {
+    const dx = p.x - cam.px, dy = p.y - cam.py, dz = p.z - cam.eye
+    const ca = Math.cos(cam.angle), sa = Math.sin(cam.angle)
+    const z = dx * ca + dy * sa, x = dx * sa - dy * ca
+    const ct = Math.cos(cam.tilt), st = Math.sin(cam.tilt)
+    const y = dz * ct - z * st, w = z * ct + dz * st
+    if (w < .08) return null
+    return { x: (x * 1.27 / cam.aspect / w * .5 + .5) * cam.w, y: (.5 - y * 1.27 / w * .5) * cam.h, d: w }
+  }
+  function rayBox(o, d, b) {
+    let t0 = 0, t1 = 1e9
+    const ax = [[o.x, d.x, b[0], b[3]], [o.y, d.y, b[1], b[4]], [o.z, d.z, b[2], b[5]]]
+    for (const a of ax) {
+      const oi = a[0], di = a[1], lo = a[2], hi = a[3]
+      if (Math.abs(di) < 1e-6) { if (oi < lo || oi > hi) return -1; continue }
+      let a0 = (lo - oi) / di, c0 = (hi - oi) / di
+      if (a0 > c0) { const s = a0; a0 = c0; c0 = s }
+      t0 = Math.max(t0, a0); t1 = Math.min(t1, c0)
+      if (t0 > t1) return -1
+    }
+    return t0
+  }
+
+  /* ── 3. Метка и кнопка над кольцом ──────────────────────────────────────── */
+  const ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="8.6" r="5.2"/><path d="M6.9 9.4h10.2M8.4 5.2c2 2.2 2 5 0 7M15.6 5.2c-2 2.2-2 5 0 7"/><path d="M8.6 13.2 10 20h4l1.4-6.8"/></svg>'
+
+  let mark = null, cta = null, hintEl = null, hintSaved = null
+  let scene = null, sctx = null, sceneDpr = 1, sceneBox = ''
+  let ptrX = 0, ptrY = 0, seen = false, hovered = false, cool = 0, coarse = false
+
+  function boot() {
+    if (typeof document === 'undefined' || !document.getElementById || !document.body) return
+    const host = document.getElementById('world')
+    if (!host || !host.addEventListener) return
+    api.ready = true
+
+    const style = document.createElement('style')
+    style.textContent = CSS
+    ;(document.head || document.body).appendChild(style)
+
+    scene = document.createElement('canvas')
+    scene.id = 'hpscene'
+    scene.setAttribute('aria-hidden', 'true')
+    document.body.appendChild(scene)
+    sctx = scene.getContext('2d')
+
+    mark = document.createElement('i')
+    mark.id = 'hpmark'
+    document.body.appendChild(mark)
+
+    cta = document.createElement('button')
+    cta.id = 'hpcta'
+    cta.type = 'button'
+    cta.setAttribute('aria-label', 'Сыграть в баскетбол: кольцо над шведской стенкой')
+    cta.innerHTML = ICON + '<span>Сыграть в баскетбол</span>'
+    cta.onclick = () => openGame()
+    document.body.appendChild(cta)
+
+    hintEl = document.getElementById('hint')
+    coarse = !!(window.matchMedia && window.matchMedia('(pointer:coarse)').matches)
+    document.addEventListener('pointermove', (e) => { ptrX = e.clientX; ptrY = e.clientY; seen = true })
+    document.addEventListener('mouseleave', () => { seen = false })
+    window.addEventListener('blur', () => { seen = false })
+
+    api.frame = function (cam) {
+      cool -= 1 / 60
+      paintScene(cam)
+      const hide = () => {
+        if (hovered) { hovered = false; cta.classList.remove('on') }
+        if (mark.classList.contains('on')) mark.classList.remove('on')
+        if (hintSaved !== null && hintEl) { hintEl.textContent = hintSaved; hintSaved = null }
+      }
+      if (!api.ready || api.busy) { api.at.on = false; hide(); return }
+      const body = document.body
+      if (body.classList.contains('club-open') || body.classList.contains('arena-open') ||
+        body.classList.contains('host') || body.classList.contains('tt-open') ||
+        body.classList.contains('hoop-open')) { hide(); return }
+      const art = document.querySelector('section>article')
+      if (art && !art.hidden) { hide(); return }
+      const c = project(CENTER, cam)
+      const dist = Math.hypot(G.x - cam.px, G.standY - cam.py)
+      if (!c || dist > 14 || c.x < 0 || c.y < 0 || c.x > innerWidth || c.y > innerHeight) { api.at.on = false; hide(); return }
+      const r = rayAt(ptrX, ptrY, cam)
+      const t = rayBox({ x: cam.px, y: cam.py, z: cam.eye }, r, api.aabb)
+      const on = cool < 0 && ((coarse && dist < 7.5) || (seen && t > 0 && t < 18))
+      api.at.x = c.x; api.at.y = c.y
+      api.at.on = true
+      /* Кнопка не должна закрывать само кольцо: держим её над обручем,
+         а если места сверху нет — под ним. */
+      const lift = c.y > 118 ? -84 : 84
+      cta.style.left = c.x + 'px'
+      cta.style.top = Math.max(46, Math.min(innerHeight - 46, c.y + lift)) + 'px'
+      mark.style.left = c.x + 'px'
+      mark.style.top = c.y + 'px'
+      if (on !== hovered) { hovered = on; cta.classList.toggle('on', on) }
+      const near = dist < 8 && api.at.on
+      mark.classList.toggle('on', !hovered && cool < 0 && near)
+      if (hintEl) {
+        if (near) {
+          if (hintSaved === null) hintSaved = hintEl.textContent
+          hintEl.textContent = 'БАСКЕТБОЛЬНОЕ КОЛЬЦО　·　наведите и нажмите'
+        } else if (hintSaved !== null) { hintEl.textContent = hintSaved; hintSaved = null }
+      }
+    }
+    api.pointer = () => ({ x: ptrX, y: ptrY })
+  }
+  /* Кольцо в модели не восстановилось: фотограмметрия теряет тонкий обруч,
+     висящий в воздухе. Рисуем его сами поверх модели — теми же формулами
+     перспективы, что и прогулка, чтобы он стоял точно над шведской стенкой. */
+  function paintScene(cam) {
+    if (!scene || !sctx) return
+    const world = document.getElementById('world')
+    const busy = !api.ready || api.busy || !document.body.classList.contains('walking') ||
+      document.body.classList.contains('club-open') || document.body.classList.contains('host') ||
+      document.body.classList.contains('tt-open') || document.body.classList.contains('hoop-open') ||
+      (document.querySelector('section>article') && !document.querySelector('section>article').hidden)
+    const r = world ? world.getBoundingClientRect() : null
+    if (busy || !r || r.width < 4 || r.height < 4) {
+      if (scene.style.display !== 'none') { scene.style.display = 'none'; sceneBox = '' }
+      return
+    }
+    const dist = Math.hypot(G.x - cam.px, G.rimY - cam.py)
+    if (dist > 17) { if (scene.style.display !== 'none') scene.style.display = 'none'; return }
+    sceneDpr = Math.min(2, window.devicePixelRatio || 1)
+    const key = [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height), sceneDpr].join(',')
+    if (key !== sceneBox) {
+      sceneBox = key
+      scene.style.display = 'block'
+      scene.style.left = r.left + 'px'
+      scene.style.top = r.top + 'px'
+      scene.style.width = r.width + 'px'
+      scene.style.height = r.height + 'px'
+      scene.width = Math.max(2, Math.round(r.width * sceneDpr))
+      scene.height = Math.max(2, Math.round(r.height * sceneDpr))
+    }
+    const g2 = sctx
+    g2.setTransform(1, 0, 0, 1, 0, 0)
+    g2.clearRect(0, 0, scene.width, scene.height)
+    g2.setTransform(scene.width / cam.w, 0, 0, scene.height / cam.h, 0, 0)
+    g2.lineCap = 'round'
+    g2.lineJoin = 'round'
+    const alpha = dist > 9 ? 0.82 : 0.96
+    g2.globalAlpha = alpha
+    const P = (p) => project(p, cam)
+
+    /* Щит. */
+    const b0 = { x: G.x - G.boardW / 2, y: G.boardY, z: G.boardZ[0] }
+    const b1 = { x: G.x + G.boardW / 2, y: G.boardY, z: G.boardZ[1] }
+    const q = [P(b0), P({ x: b1.x, y: b0.y, z: b0.z }), P(b1), P({ x: b0.x, y: b1.y, z: b1.z })]
+    if (q.some((v) => !v)) return
+    g2.beginPath()
+    g2.moveTo(q[0].x, q[0].y)
+    for (let i = 1; i < 4; i++) g2.lineTo(q[i].x, q[i].y)
+    g2.closePath()
+    g2.fillStyle = 'rgba(246,249,253,.92)'
+    g2.fill()
+    g2.strokeStyle = 'rgba(120,132,148,.9)'
+    g2.lineWidth = Math.max(1, 1.6 * cam.w / 1280)
+    g2.stroke()
+
+    /* Внутренний квадрат и кольцо. */
+    const seg = (a, b, color, w) => {
+      const p1 = P(a), p2 = P(b)
+      if (!p1 || !p2) return
+      g2.beginPath(); g2.moveTo(p1.x, p1.y); g2.lineTo(p2.x, p2.y)
+      g2.strokeStyle = color; g2.lineWidth = w; g2.stroke()
+    }
+    const ix = G.boardW / 2 - 0.20, iz0 = G.rimZ - 0.02, iz1 = G.rimZ + 0.43
+    const i0 = { x: G.x - ix, y: G.boardY, z: iz0 }, i1 = { x: G.x + ix, y: G.boardY, z: iz1 }
+    const red = 'rgba(226,96,63,.95)'
+    const lw = Math.max(1.2, 2.4 * cam.w / 1280)
+    seg(i0, { x: i1.x, y: i0.y, z: i0.z }, red, lw)
+    seg({ x: i1.x, y: i0.y, z: i0.z }, i1, red, lw)
+    seg(i1, { x: i0.x, y: i1.y, z: i1.z }, red, lw)
+    seg({ x: i0.x, y: i1.y, z: i1.z }, i0, red, lw)
+
+    /* Сетка. */
+    const netBottom = G.rimZ - 0.42
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2
+      seg({ x: G.x + Math.cos(a) * G.rimR, y: G.rimY + Math.sin(a) * G.rimR, z: G.rimZ },
+        { x: G.x + Math.cos(a) * G.rimR * 0.62, y: G.rimY + Math.sin(a) * G.rimR * 0.62, z: netBottom },
+        'rgba(244,248,252,.75)', Math.max(0.8, 1.1 * cam.w / 1280))
+    }
+    const ring = (z, rr, color, w, n) => {
+      n = n || 28
+      g2.beginPath()
+      let started = false
+      for (let i = 0; i <= n; i++) {
+        const a = (i / n) * Math.PI * 2
+        const v = P({ x: G.x + Math.cos(a) * rr, y: G.rimY + Math.sin(a) * rr, z })
+        if (!v) { started = false; continue }
+        if (!started) { g2.moveTo(v.x, v.y); started = true } else g2.lineTo(v.x, v.y)
+      }
+      g2.strokeStyle = color; g2.lineWidth = w; g2.stroke()
+    }
+    ring(netBottom, G.rimR * 0.62, 'rgba(236,242,250,.8)', Math.max(0.8, 1.1 * cam.w / 1280), 16)
+    ring(G.rimZ - 0.21, G.rimR * 0.80, 'rgba(236,242,250,.8)', Math.max(0.8, 1.1 * cam.w / 1280), 16)
+    /* Обруч: тень, тело и блик. */
+    ring(G.rimZ, G.rimR, 'rgba(150,50,22,.55)', Math.max(2.4, 6 * cam.w / 1280), 32)
+    ring(G.rimZ, G.rimR, 'rgba(232,102,64,.98)', Math.max(1.8, 4.2 * cam.w / 1280), 32)
+    ring(G.rimZ + 0.006, G.rimR, 'rgba(255,158,116,.85)', Math.max(0.9, 1.6 * cam.w / 1280), 32)
+  }
+
+  api.hide = function () {
+    if (scene) { scene.style.display = 'none'; sceneBox = '' }
+    if (cta) cta.classList.remove('on')
+    if (mark) mark.classList.remove('on')
+    hovered = false
+    if (hintSaved !== null && hintEl) { hintEl.textContent = hintSaved; hintSaved = null }
+  }
+  api.hover = (on) => { hovered = !!on }
+  api.cool = (v) => { cool = v }
+
+  /* ── 4. Звук: свои короткие эффекты на WebAudio ─────────────────────────── */
+  let AC = null, master = null, muted = false
+  function ac() {
+    if (muted) return null
+    if (AC) return AC
+    const Ctx = window.AudioContext || window.webkitAudioContext
+    if (!Ctx) return null
+    try {
+      AC = new Ctx()
+      master = AC.createGain()
+      master.gain.value = 0.5
+      master.connect(AC.destination)
+    } catch (e) { AC = null }
+    return AC
+  }
+  function noise(sec) {
+    const c = ac(); if (!c) return null
+    const n = Math.max(1, Math.round(c.sampleRate * sec))
+    const buf = c.createBuffer(1, n, c.sampleRate)
+    const d = buf.getChannelData(0)
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n)
+    const s = c.createBufferSource()
+    s.buffer = buf
+    return s
+  }
+  function beep(freq, dur, type, gain, slide) {
+    const c = ac(); if (!c) return
+    const o = c.createOscillator(), g = c.createGain()
+    o.type = type || 'sine'
+    o.frequency.setValueAtTime(freq, c.currentTime)
+    if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(30, slide), c.currentTime + dur)
+    g.gain.setValueAtTime(gain || 0.2, c.currentTime)
+    g.gain.exponentialRampToValueAtTime(0.0008, c.currentTime + dur)
+    o.connect(g); g.connect(master)
+    o.start(); o.stop(c.currentTime + dur + 0.02)
+  }
+  function sfx(name) {
+    if (muted) return
+    if (name === 'bounce') { beep(120, 0.18, 'sine', 0.22, 70); beep(320, 0.08, 'triangle', 0.06, 220) }
+    else if (name === 'jump') { beep(210, 0.14, 'sine', 0.13, 320) }
+    else if (name === 'throw') {
+      const s = noise(0.22); const c = ac(); if (s && c) {
+        const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 900
+        const g = c.createGain(); g.gain.value = 0.16
+        s.connect(f); f.connect(g); g.connect(master); s.start()
+      }
+    } else if (name === 'rim') { beep(680, 0.16, 'square', 0.07, 420); beep(1240, 0.1, 'triangle', 0.04, 900) }
+    else if (name === 'board') { beep(190, 0.12, 'square', 0.09, 120) }
+    else if (name === 'swish') {
+      const s = noise(0.3); const c = ac(); if (s && c) {
+        const f = c.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 2200
+        const g = c.createGain(); g.gain.value = 0.12
+        s.connect(f); f.connect(g); g.connect(master); s.start()
+      }
+      beep(880, 0.1, 'sine', 0.05, 1320)
+    } else if (name === 'score') { beep(660, 0.1, 'triangle', 0.12, 880); setTimeout(() => beep(990, 0.14, 'triangle', 0.1, 1180), 90) }
+    else if (name === 'miss') { beep(160, 0.2, 'sine', 0.09, 110) }
+    else if (name === 'end') { beep(520, 0.2, 'triangle', 0.12, 390); setTimeout(() => beep(390, 0.3, 'triangle', 0.1, 260), 180) }
+    else if (name === 'tick') { beep(1180, 0.05, 'square', 0.05) }
+  }
+
+  /* ── 5. Игра ────────────────────────────────────────────────────────────── */
+  const BALL_R = 0.121
+  const GRAV = 9.81
+  const ROUND = 60
+
+  const S = {
+    mode: 'idle',          // idle | aim | fly | over
+    t: 0,                  // время раунда
+    score: 0, baskets: 0, shots: 0, streak: 0, best: 0,
+    msg: '', msgT: 0, flash: 0, shake: 0,
+    bounce: 0,             // фаза подбрасывания батутом
+    lift: 0,               // 0 — мяч внизу, 1 — на верхней точке батута
+    hand: { x: 0, y: 0, z: 0 },
+    aim: null,             // {dx, dy} потягивание мяча
+    rimTouch: false,
+    trail: [], lastPath: [], pathT: 0
+  }
+  const ball = { p: { x: 0, y: 0, z: 0 }, v: { x: 0, y: 0, z: 0 }, live: false, spin: 0, squash: 0 }
+  const CASES = []
+  let jumps = 0
+
+  /* Камера игры: стоит на батуте перед стенкой. */
+  const CAM = { px: G.x, py: G.standY, eye: G.floorZ + G.eyeH, angle: Math.PI / 2, tilt: 0.10, aspect: 1.6, w: 1280, h: 800 }
+
+  function handAt() {
+    /* Руки с мячом: чуть правее центра, на высоте груди, плюс ход батута. */
+    const b = S.lift
+    return {
+      x: G.x + 0.24 + b * 0.012,
+      y: G.standY + 0.80,
+      z: G.floorZ + 1.10 + b * 0.34
+    }
+  }
+
+  function loadBest() {
+    try { S.best = Math.max(0, parseInt(window.localStorage.getItem('vint-hoop-best') || '0', 10) || 0) } catch (e) { S.best = 0 }
+  }
+  function saveBest() {
+    try { window.localStorage.setItem('vint-hoop-best', String(S.best)) } catch (e) {}
+  }
+
+  function resetRound() {
+    S.mode = 'aim'; S.t = ROUND; S.score = 0; S.baskets = 0; S.shots = 0; S.streak = 0
+    S.msg = 'Потяните мяч и отпустите'; S.msgT = 3.2; S.flash = 0; S.shake = 0
+    S.aim = null; S.rimTouch = false; S.trail = []; S.lastPath = []; S.pathT = 0
+    ball.live = false; ball.squash = 0
+    loadBest()
+    readyBall()
+  }
+  function readyBall() {
+    S.mode = 'aim'; S.aim = null; ball.live = false
+    const h = handAt()
+    ball.p = { x: h.x, y: h.y, z: h.z }
+    ball.v = { x: 0, y: 0, z: 0 }
+    S.hand = h
+    S.rimTouch = false
+  }
+
+  /* Бросок: тянем мяч к точке прицела. Куда потянули — туда и летит; длина
+     потягивания задаёт силу вокруг расчётной. Расчётная скорость — та, при
+     которой мяч с углом 52° придёт ровно в точку прицела; сила даёт ±14 %. */
+  const ELEV0 = 56 * Math.PI / 180
+
+  function aimPointAt(screen) {
+    /* Точка на вертикальной плоскости кольца под курсором. */
+    const r = rayAt(screen.x, screen.y, CAM)
+    if (!r || r.y <= 0.02) return null
+    const t = (G.rimY - CAM.py) / r.y
+    if (t < 0.35 || t > 12) return null
+    return { x: CAM.px + r.x * t, y: CAM.py + r.y * t, z: CAM.eye + r.z * t }
+  }
+
+  function speedTo(target, hand) {
+    const d = Math.hypot(target.x - hand.x, target.y - hand.y)
+    const dz = target.z - hand.z
+    const tan = Math.tan(ELEV0), cos = Math.cos(ELEV0)
+    const denom = 2 * cos * cos * (d * tan - dz)
+    if (d < 0.35 || denom <= 0.05) return null
+    const v = Math.sqrt(Math.max(1, GRAV * d * d / denom))
+    return Math.max(2.6, Math.min(13, v))
+  }
+
+  function shotFrom(screen) {
+    /* Готовые скорость и направление для текущего прицела (для дуги-подсказки). */
+    const target = aimPointAt(screen)
+    if (!target) return null
+    const hand = S.hand
+    const d = Math.hypot(target.x - hand.x, target.y - hand.y)
+    if (d < 0.35) return null
+    const az = Math.atan2(target.y - hand.y, target.x - hand.x)
+    return { target, az, d }
+  }
+
+  function throwFrom(drag) {
+    if (S.mode !== 'aim') return null
+    const len = Math.hypot(drag.dx, drag.dy)
+    if (len < 14) return null
+    const sh = shotFrom(drag.to)
+    if (!sh) return null
+    const base = speedTo(sh.target, S.hand)
+    if (!base) return null
+    const power = 0.94 + 0.13 * Math.max(0, Math.min(1, len / 520))
+    const v = base * power
+    const ce = Math.cos(ELEV0), se = Math.sin(ELEV0)
+    ball.v = { x: Math.cos(sh.az) * ce * v, y: Math.sin(sh.az) * ce * v, z: se * v }
+    ball.p = { x: S.hand.x, y: S.hand.y, z: S.hand.z }
+    ball.live = true
+    S.mode = 'fly'
+    S.shots++
+    S.aim = null
+    S.trail = []
+    S.pathT = 0
+    sfx('throw')
+    return ball.v
+  }
+
+  function pointAtRim(prev, p) {
+    /* Попадание: центр мяча пересёк плоскость кольца сверху вниз и прошёл
+       внутри обруча (кольцо 22,5 см, мяч 12,1 см — зазор по 10 см на сторону). */
+    const dz0 = prev.z - G.rimZ, dz1 = p.z - G.rimZ
+    if (!(dz0 > 0 && dz1 <= 0)) return false
+    const k = dz0 / Math.max(1e-6, dz0 - dz1)
+    const x = prev.x + (p.x - prev.x) * k, y = prev.y + (p.y - prev.y) * k
+    return Math.hypot(x - G.x, y - G.rimY) < G.rimR - BALL_R * 0.55
+  }
+
+  function rimHit(p, v) {
+    /* Ближайшая точка окружности кольца: отражение от прута. */
+    const dx = p.x - G.x, dy = p.y - G.rimY
+    const r = Math.hypot(dx, dy) || 1e-6
+    const cx = G.x + dx / r * G.rimR, cy = G.rimY + dy / r * G.rimR
+    const ox = p.x - cx, oy = p.y - cy, oz = p.z - G.rimZ
+    const d = Math.hypot(ox, oy, oz)
+    const lim = BALL_R + G.rimTube
+    if (d > lim) return false
+    const nx = ox / (d || 1), ny = oy / (d || 1), nz = oz / (d || 1)
+    const vn = v.x * nx + v.y * ny + v.z * nz
+    if (vn < 0) {
+      v.x -= 1.62 * vn * nx; v.y -= 1.62 * vn * ny; v.z -= 1.62 * vn * nz
+      v.x *= 0.72; v.y *= 0.72; v.z *= 0.72
+      const push = (lim - d) + 0.002
+      p.x += nx * push; p.y += ny * push; p.z += nz * push
+      return true
+    }
+    return false
+  }
+
+  function boardHit(p, v) {
+    /* Щит: плоскость y = boardY, прямоугольник по x и z. */
+    if (v.y <= 0) return false
+    const dy = G.boardY - p.y
+    if (dy < -BALL_R || dy > BALL_R) return false
+    if (p.x < G.x - G.boardW / 2 - BALL_R || p.x > G.x + G.boardW / 2 + BALL_R) return false
+    if (p.z < G.boardZ[0] - BALL_R || p.z > G.boardZ[1] + BALL_R) return false
+    p.y = G.boardY - BALL_R - 0.004
+    v.y = -v.y * 0.52; v.x *= 0.86; v.z *= 0.86
+    return true
+  }
+
+  function simulate(dt) {
+    if (S.mode !== 'fly' || !ball.live) return
+    const steps = 2
+    const h = dt / steps
+    for (let s = 0; s < steps; s++) {
+      const p = ball.p, v = ball.v
+      const prev = { x: p.x, y: p.y, z: p.z }
+      /* Сетка под кольцом гасит мяч, если он летит внутрь. */
+      const insideNet = Math.hypot(p.x - G.x, p.y - G.rimY) < G.rimR - 0.01 && p.z < G.rimZ && p.z > G.rimZ - 0.45
+      v.z -= GRAV * h
+      if (insideNet) { v.x *= 1 - 1.6 * h; v.y *= 1 - 1.6 * h; v.z *= 1 - 1.2 * h }
+      p.x += v.x * h; p.y += v.y * h; p.z += v.z * h
+      ball.spin += (v.x + v.y) * h * 1.6
+      /* Попадание. */
+      if (pointAtRim(prev, p)) {
+        basket()
+        return
+      }
+      /* Прут. */
+      if (rimHit(p, v)) {
+        if (!S.rimTouch) { S.rimTouch = true; sfx('rim') }
+        S.shake = Math.max(S.shake, 3)
+      }
+      /* Щит и стена. */
+      if (boardHit(p, v)) sfx('board')
+      if (p.y > G.wallY - BALL_R) { p.y = G.wallY - BALL_R; v.y = -Math.abs(v.y) * 0.4; sfx('board') }
+      /* Пол. */
+      if (p.z < G.floorZ + BALL_R) {
+        p.z = G.floorZ + BALL_R
+        if (Math.abs(v.z) > 0.8) { sfx('bounce'); ball.squash = 1 }
+        v.z = -v.z * 0.56; v.x *= 0.82; v.y *= 0.82
+        if (Math.abs(v.z) < 0.9) { v.z = 0; v.x *= 0.6; v.y *= 0.6 }
+      }
+      /* Боковые границы площадки — просто гасим, чтобы мяч не улетал. */
+      if (Math.abs(p.x - G.x) > 4.5 || p.y < G.standY - 3.6) { miss(); return }
+      if (Math.hypot(v.x, v.y, v.z) < 0.35 && p.z < G.floorZ + BALL_R + 0.05) { miss(); return }
+      S.trail.push({ x: p.x, y: p.y, z: p.z })
+      if (S.trail.length > 26) S.trail.shift()
+    }
+  }
+
+  function basket() {
+    const swish = !S.rimTouch
+    const points = swish ? 3 : 2
+    S.score += points
+    S.baskets++
+    S.streak++
+    if (S.streak > 0 && S.streak % 3 === 0) { S.score += 1; S.msg = 'СЕРИЯ ' + S.streak + ' · +1'; }
+    else S.msg = swish ? 'ЧИСТО · +3' : 'ЕСТЬ · +2'
+    S.msgT = 1.5
+    S.flash = 1
+    S.shake = Math.max(S.shake, 4)
+    sfx(swish ? 'swish' : 'score')
+    if (swish) setTimeout(() => sfx('score'), 120)
+    S.lastPath = S.trail.slice()
+    ball.live = false
+    S.mode = 'aim'
+    S.trail = []
+    /* Мяч возвращается в руки. */
+    setTimeout(() => { if (!api.open) return; if (S.mode === 'aim') { readyBall(); } }, 260)
+    if (S.score > S.best) { S.best = S.score; saveBest() }
+  }
+
+  function miss() {
+    S.streak = 0
+    S.msg = 'Мимо'
+    S.msgT = 1.0
+    sfx('miss')
+    ball.live = false
+    S.mode = 'aim'
+    S.lastPath = S.trail.slice()
+    S.trail = []
+    setTimeout(() => { if (api.open && S.mode === 'aim') readyBall() }, 240)
+  }
+
+  function tick(dt) {
+    S.bounce += dt * 2.35
+    /* Батут: плавный подъём-спуск, руки и мяч едут вместе с ним. */
+    S.lift = 0.5 - 0.5 * Math.cos(S.bounce)
+    S.hand = handAt()
+    if (S.mode === 'aim' && !ball.live) { ball.p = { x: S.hand.x, y: S.hand.y, z: S.hand.z } }
+    if (S.mode === 'aim' || S.mode === 'fly') {
+      S.t = Math.max(0, S.t - dt)
+      if (S.t <= 0) { S.mode = 'over'; ball.live = false; sfx('end'); if (S.score > S.best) { S.best = S.score; saveBest() } }
+      else if (S.t < 5.05 && Math.floor(S.t) !== Math.floor(S.t + dt)) sfx('tick')
+    }
+    if (S.msgT > 0) S.msgT -= dt
+    if (S.flash > 0) S.flash = Math.max(0, S.flash - dt * 2.2)
+    if (S.shake > 0) S.shake = Math.max(0, S.shake - dt * 14)
+    if (ball.squash > 0) ball.squash = Math.max(0, ball.squash - dt * 6)
+    if (S.pathT > 0) S.pathT -= dt
+    simulate(dt)
+  }
+
+  /* ── 6. Отрисовка сцены ─────────────────────────────────────────────────── */
+  let cv = null, ctx = null, dpr = 1, box = null
+
+  function resize() {
+    if (!cv) return
+    const r = cv.getBoundingClientRect()
+    dpr = Math.min(2, window.devicePixelRatio || 1)
+    cv.width = Math.max(2, Math.round(r.width * dpr))
+    cv.height = Math.max(2, Math.round(r.height * dpr))
+    box = r
+    CAM.w = cv.width; CAM.h = cv.height
+    CAM.aspect = cv.width / Math.max(1, cv.height)
+  }
+
+  function quad(pts, fill) {
+    const q = pts.map((p) => project(p, CAM))
+    if (q.some((p) => !p)) return
+    ctx.beginPath()
+    ctx.moveTo(q[0].x, q[0].y)
+    for (let i = 1; i < q.length; i++) ctx.lineTo(q[i].x, q[i].y)
+    ctx.closePath()
+    ctx.fillStyle = fill
+    ctx.fill()
+  }
+  function line(a, b, color, width) {
+    const p = project(a, CAM), q = project(b, CAM)
+    if (!p || !q) return
+    ctx.strokeStyle = color
+    ctx.lineWidth = width
+    ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke()
+  }
+  function circle3(c, r, axis, color, width, seg) {
+    seg = seg || 26
+    const pts = []
+    for (let i = 0; i <= seg; i++) {
+      const a = (i / seg) * Math.PI * 2
+      const ca = Math.cos(a) * r, sa = Math.sin(a) * r
+      pts.push(axis === 'z' ? { x: c.x + ca, y: c.y + sa, z: c.z } : { x: c.x, y: c.y + ca, z: c.z + sa })
+    }
+    ctx.beginPath()
+    let started = false
+    for (const p of pts) {
+      const q = project(p, CAM)
+      if (!q) { started = false; continue }
+      if (!started) { ctx.moveTo(q.x, q.y); started = true } else ctx.lineTo(q.x, q.y)
+    }
+    ctx.strokeStyle = color
+    ctx.lineWidth = width
+    ctx.stroke()
+  }
+
+  function drawStatic() {
+    const W = CAM.w, H = CAM.h
+    /* Фон зала. */
+    const grad = ctx.createLinearGradient(0, 0, 0, H)
+    grad.addColorStop(0, '#e8edf3')
+    grad.addColorStop(0.42, '#d6dee7')
+    grad.addColorStop(0.62, '#c3ccd7')
+    grad.addColorStop(1, '#8e9aa8')
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, W, H)
+
+    /* Стена: одна плоскость y = wallY, от пола до потолка. */
+    const wy = G.wallY, fz = G.floorZ
+    quad([{ x: G.x - 8, y: wy, z: fz }, { x: G.x + 8, y: wy, z: fz },
+          { x: G.x + 8, y: wy, z: 4.75 }, { x: G.x - 8, y: wy, z: 4.75 }], '#dde4ec')
+    /* Мягкая обивка по низу стены и синий кант — как в батутном зале. */
+    quad([{ x: G.x - 8, y: wy, z: fz }, { x: G.x + 8, y: wy, z: fz },
+          { x: G.x + 8, y: wy, z: fz + 0.34 }, { x: G.x - 8, y: wy, z: fz + 0.34 }], '#2b3546')
+    quad([{ x: G.x - 8, y: wy, z: fz + 0.34 }, { x: G.x + 8, y: wy, z: fz + 0.34 },
+          { x: G.x + 8, y: wy, z: fz + 0.385 }, { x: G.x - 8, y: wy, z: fz + 0.385 }], '#e2603f')
+
+    /* Пол: от камеры до стены, чтобы все углы были перед камерой. */
+    quad([{ x: G.x - 8, y: CAM.py + 0.9, z: fz }, { x: G.x + 8, y: CAM.py + 0.9, z: fz },
+          { x: G.x + 8, y: wy, z: fz }, { x: G.x - 8, y: wy, z: fz }], '#242b36')
+    /* Дорожка вдоль стены. */
+    quad([{ x: G.x - 8, y: wy - 2.2, z: fz + 0.002 }, { x: G.x + 8, y: wy - 2.2, z: fz + 0.002 },
+          { x: G.x + 8, y: wy - 0.35, z: fz + 0.002 }, { x: G.x - 8, y: wy - 0.35, z: fz + 0.002 }], '#2e3746')
+
+    /* Шведская стенка: две стойки и перекладины. */
+    const [bx0, bx1] = G.barX, [bz0, bz1] = G.barZ
+    const wood = '#c69a63', woodDark = '#a97c47'
+    line({ x: bx0, y: wy - 0.06, z: bz0 }, { x: bx0, y: wy - 0.06, z: bz1 + 0.30 }, woodDark, 5 * dpr)
+    line({ x: bx1, y: wy - 0.06, z: bz0 }, { x: bx1, y: wy - 0.06, z: bz1 + 0.30 }, woodDark, 5 * dpr)
+    for (let i = 0; i <= 5; i++) {
+      const z = bz0 + (bz1 - bz0) * (i / 5)
+      line({ x: bx0, y: wy - 0.08, z }, { x: bx1, y: wy - 0.08, z }, i % 2 ? wood : woodDark, 3.4 * dpr)
+    }
+
+    /* Щит. */
+    const b0 = { x: G.x - G.boardW / 2, y: G.boardY, z: G.boardZ[0] }
+    const b1 = { x: G.x + G.boardW / 2, y: G.boardY, z: G.boardZ[1] }
+    quad([b0, { x: b1.x, y: b0.y, z: b0.z }, b1, { x: b0.x, y: b1.y, z: b1.z }], '#f4f7fb')
+    line(b0, { x: b1.x, y: b0.y, z: b0.z }, '#8d99a8', 2.6 * dpr)
+    line({ x: b1.x, y: b0.y, z: b0.z }, b1, '#8d99a8', 2.6 * dpr)
+    line(b1, { x: b0.x, y: b1.y, z: b1.z }, '#8d99a8', 2.6 * dpr)
+    line({ x: b0.x, y: b1.y, z: b1.z }, b0, '#8d99a8', 2.6 * dpr)
+    /* Внутренний квадрат щита. */
+    const ix = G.boardW / 2 - 0.20, iz0 = G.rimZ - 0.02, iz1 = G.rimZ + 0.43
+    const in0 = { x: G.x - ix, y: G.boardY, z: iz0 }, in1 = { x: G.x + ix, y: G.boardY, z: iz1 }
+    line(in0, { x: in1.x, y: in0.y, z: in0.z }, '#e2603f', 3 * dpr)
+    line({ x: in1.x, y: in0.y, z: in0.z }, in1, '#e2603f', 3 * dpr)
+    line(in1, { x: in0.x, y: in1.y, z: in1.z }, '#e2603f', 3 * dpr)
+    line({ x: in0.x, y: in1.y, z: in1.z }, in0, '#e2603f', 3 * dpr)
+
+    /* Сетка: вертикальные нити и два обруча. */
+    const netBottom = G.rimZ - 0.42
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2
+      const top = { x: G.x + Math.cos(a) * G.rimR, y: G.rimY + Math.sin(a) * G.rimR, z: G.rimZ }
+      const bot = { x: G.x + Math.cos(a) * G.rimR * 0.62, y: G.rimY + Math.sin(a) * G.rimR * 0.62, z: netBottom }
+      line(top, bot, '#f3f6fa', 1.2 * dpr)
+    }
+    circle3({ x: G.x, y: G.rimY, z: netBottom }, G.rimR * 0.62, 'z', '#e8eef6', 1.2 * dpr, 18)
+    circle3({ x: G.x, y: G.rimY, z: G.rimZ - 0.21 }, G.rimR * 0.80, 'z', '#e8eef6', 1.2 * dpr, 18)
+
+    /* Кольцо. */
+    circle3({ x: G.x, y: G.rimY, z: G.rimZ }, G.rimR, 'z', '#e2603f', 5.2 * dpr, 32)
+    circle3({ x: G.x, y: G.rimY, z: G.rimZ + 0.004 }, G.rimR, 'z', '#ff8a5c', 2.2 * dpr, 32)
+  }
+
+  function drawBall() {
+    const p = project(ball.p, CAM)
+    if (!p) return
+    const scale = 1.27 / CAM.aspect / Math.max(0.4, p.d) * (CAM.w * 0.5)
+    const rBase = BALL_R * scale
+    const sq = 1 + ball.squash * 0.22
+    const rx = rBase * (ball.live ? 1 : 1 / sq), ry = rBase * (ball.live ? 1 : sq)
+    const g = ctx.createRadialGradient(p.x - rx * 0.35, p.y - ry * 0.4, rx * 0.2, p.x, p.y, rx * 1.15)
+    g.addColorStop(0, '#ffb066')
+    g.addColorStop(0.55, '#e8752f')
+    g.addColorStop(1, '#a8461a')
+    ctx.save()
+    ctx.translate(p.x, p.y)
+    ctx.rotate(ball.spin * 0.25)
+    ctx.beginPath()
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2)
+    ctx.fillStyle = g
+    ctx.fill()
+    ctx.strokeStyle = '#5a240e'
+    ctx.lineWidth = Math.max(1, rx * 0.08)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(0, 0, rx * 0.94, ry * 0.94, 0, 0, Math.PI * 2)
+    ctx.strokeStyle = '#3a1608'
+    ctx.lineWidth = Math.max(0.7, rx * 0.045)
+    ctx.stroke()
+    ctx.beginPath(); ctx.moveTo(-rx * 0.9, 0); ctx.lineTo(rx * 0.9, 0)
+    ctx.moveTo(0, -ry * 0.9); ctx.lineTo(0, ry * 0.9)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.ellipse(0, 0, rx * 0.55, ry * 0.92, 0, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+  }
+
+  function drawHands() {
+    const h = S.hand
+    const p = project({ x: h.x - 0.06, y: h.y - 0.10, z: h.z - 0.20 }, CAM)
+    if (!p) return
+    const scale = 1.27 / CAM.aspect / Math.max(0.4, p.d) * (CAM.w * 0.5)
+    const rr = 0.085 * scale
+    for (const s of [-1, 1]) {
+      const q = project({ x: h.x - 0.06 + s * 0.11, y: h.y - 0.12, z: h.z - 0.22 }, CAM)
+      if (!q) continue
+      ctx.beginPath()
+      ctx.ellipse(q.x, q.y, rr * 0.85, rr, s * 0.2, 0, Math.PI * 2)
+      ctx.fillStyle = '#e8c39a'
+      ctx.fill()
+      ctx.strokeStyle = '#b98e63'
+      ctx.lineWidth = Math.max(1, rr * 0.10)
+      ctx.stroke()
+    }
+  }
+
+  function drawTrail() {
+    if (S.trail.length > 1) {
+      ctx.beginPath()
+      let started = false
+      for (const pt of S.trail) {
+        const q = project(pt, CAM)
+        if (!q) { started = false; continue }
+        if (!started) { ctx.moveTo(q.x, q.y); started = true } else ctx.lineTo(q.x, q.y)
+      }
+      ctx.strokeStyle = '#ffb066aa'
+      ctx.lineWidth = 2.4 * dpr
+      ctx.stroke()
+    }
+    if (S.lastPath.length > 1 && S.pathT > -1.2) {
+      ctx.beginPath()
+      let started = false
+      for (const pt of S.lastPath) {
+        const q = project(pt, CAM)
+        if (!q) { started = false; continue }
+        if (!started) { ctx.moveTo(q.x, q.y); started = true } else ctx.lineTo(q.x, q.y)
+      }
+      ctx.strokeStyle = 'rgba(90,120,160,.42)'
+      ctx.lineWidth = 2 * dpr
+      ctx.setLineDash([7 * dpr, 7 * dpr])
+      ctx.stroke()
+      ctx.setLineDash([])
+    }
+  }
+
+  function predictArc(drag) {
+    /* Первые 0,55 с полёта точками: видно и направление, и силу. */
+    const sh = shotFrom(drag.to)
+    if (!sh) return []
+    const base = speedTo(sh.target, S.hand)
+    if (!base) return []
+    const len = Math.hypot(drag.dx, drag.dy)
+    const power = 0.94 + 0.13 * Math.max(0, Math.min(1, len / 520))
+    const v = base * power
+    const ce = Math.cos(ELEV0), se = Math.sin(ELEV0)
+    const vx = Math.cos(sh.az) * ce * v, vy = Math.sin(sh.az) * ce * v, vz = se * v
+    const out = []
+    for (let i = 1; i <= 11; i++) {
+      const t = i * 0.05
+      out.push({ x: S.hand.x + vx * t, y: S.hand.y + vy * t, z: S.hand.z + vz * t - 4.905 * t * t })
+    }
+    return out
+  }
+
+  function drawAim() {
+    if (!S.aim) return
+    const h = S.hand
+    const p = project({ x: h.x, y: h.y, z: h.z }, CAM)
+    if (!p) return
+    const len = Math.hypot(S.aim.dx, S.aim.dy)
+    const k = Math.min(1, len / 520)
+    const tgt = aimPointAt(S.aim.to)
+    const q = tgt ? project(tgt, CAM) : null
+    ctx.save()
+    if (q) {
+      /* Линия прицела и перекрестие в точке, куда придёт мяч. */
+      ctx.strokeStyle = 'rgba(203,255,101,.55)'
+      ctx.lineWidth = 2 * dpr
+      ctx.setLineDash([5 * dpr, 7 * dpr])
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke()
+      ctx.setLineDash([])
+      ctx.beginPath(); ctx.arc(q.x, q.y, 13 * dpr, 0, Math.PI * 2)
+      ctx.strokeStyle = 'rgba(203,255,101,.95)'
+      ctx.lineWidth = 2.4 * dpr
+      ctx.stroke()
+      ctx.beginPath(); ctx.moveTo(q.x - 19 * dpr, q.y); ctx.lineTo(q.x + 19 * dpr, q.y)
+      ctx.moveTo(q.x, q.y - 19 * dpr); ctx.lineTo(q.x, q.y + 19 * dpr)
+      ctx.stroke()
+    }
+    /* Шкала силы под мячом. */
+    const w = 120 * dpr, hh = 7 * dpr
+    ctx.fillStyle = 'rgba(8,16,28,.55)'
+    ctx.fillRect(p.x - w / 2, p.y + 46 * dpr, w, hh)
+    const col = k < 0.42 ? '#9fb3c9' : k < 0.62 ? '#cbff65' : k < 0.85 ? '#ffd166' : '#ff6b6b'
+    ctx.fillStyle = col
+    ctx.fillRect(p.x - w / 2, p.y + 46 * dpr, w * k, hh)
+    /* Дуга подсказки. */
+    const arc = predictArc(S.aim)
+    for (let i = 0; i < arc.length; i++) {
+      const qq = project(arc[i], CAM)
+      if (!qq) continue
+      ctx.beginPath()
+      ctx.arc(qq.x, qq.y, (2.6 + i * 0.32) * dpr, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(203,255,101,' + (0.28 + i * 0.05) + ')'
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+
+  function drawHUD() {
+    const W = CAM.w
+    /* Верхняя полоса. */
+    ctx.save()
+    ctx.fillStyle = 'rgba(8,14,24,.55)'
+    ctx.fillRect(0, 0, W, 74 * dpr)
+    ctx.fillStyle = '#cbff65'
+    ctx.font = '900 ' + (26 * dpr) + 'px Arial'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('БАСКЕТБОЛ', 22 * dpr, 30 * dpr)
+    ctx.fillStyle = '#dfe9f6'
+    ctx.font = '700 ' + (14 * dpr) + 'px system-ui'
+    ctx.fillText('кольцо над шведской стенкой', 22 * dpr, 54 * dpr)
+    /* Очки и время. */
+    ctx.textAlign = 'right'
+    ctx.fillStyle = '#fff'
+    ctx.font = '900 ' + (30 * dpr) + 'px Arial'
+    ctx.fillText(String(S.score), W - 22 * dpr, 32 * dpr)
+    ctx.font = '700 ' + (13 * dpr) + 'px system-ui'
+    ctx.fillStyle = '#9fb3c9'
+    ctx.fillText('ОЧКИ', W - 22 * dpr, 56 * dpr)
+    ctx.textAlign = 'center'
+    const tleft = Math.max(0, Math.ceil(S.t))
+    ctx.fillStyle = tleft <= 5 ? '#ff6b6b' : '#dfe9f6'
+    ctx.font = '900 ' + (30 * dpr) + 'px Arial'
+    ctx.fillText(tleft + ' с', W / 2, 32 * dpr)
+    ctx.fillStyle = '#9fb3c9'
+    ctx.font = '700 ' + (13 * dpr) + 'px system-ui'
+    ctx.fillText('ВРЕМЯ', W / 2, 56 * dpr)
+    ctx.textAlign = 'left'
+    ctx.restore()
+
+    /* Сообщение по центру. */
+    if (S.msgT > 0 && S.msg) {
+      ctx.save()
+      ctx.globalAlpha = Math.min(1, S.msgT * 1.6)
+      ctx.textAlign = 'center'
+      ctx.fillStyle = 'rgba(8,14,24,.72)'
+      const w = ctx.measureText(S.msg).width
+      ctx.font = '900 ' + (22 * dpr) + 'px system-ui'
+      const tw = Math.max(w, 200 * dpr)
+      ctx.fillRect(CAM.w / 2 - tw / 2 - 20 * dpr, CAM.h * 0.20 - 26 * dpr, tw + 40 * dpr, 52 * dpr)
+      ctx.fillStyle = '#cbff65'
+      ctx.fillText(S.msg, CAM.w / 2, CAM.h * 0.20 + 2 * dpr)
+      ctx.restore()
+    }
+    /* Вспышка попадания. */
+    if (S.flash > 0) {
+      ctx.save()
+      ctx.globalAlpha = S.flash * 0.22
+      ctx.fillStyle = '#cbff65'
+      ctx.fillRect(0, 0, CAM.w, CAM.h)
+      ctx.restore()
+    }
+    /* Серия. */
+    if (S.streak > 1) {
+      ctx.save()
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#cbff65'
+      ctx.font = '900 ' + (16 * dpr) + 'px system-ui'
+      ctx.fillText('СЕРИЯ ' + S.streak, CAM.w / 2, CAM.h * 0.30)
+      ctx.restore()
+    }
+  }
+
+  function drawEnd() {
+    const W = CAM.w, H = CAM.h
+    ctx.save()
+    ctx.fillStyle = 'rgba(6,10,18,.82)'
+    ctx.fillRect(0, 0, W, H)
+    ctx.textAlign = 'center'
+    ctx.fillStyle = '#cbff65'
+    ctx.font = '900 ' + (34 * dpr) + 'px Arial'
+    ctx.fillText(ROUND + ' секунд позади', W / 2, H * 0.32)
+    ctx.fillStyle = '#fff'
+    ctx.font = '900 ' + (64 * dpr) + 'px Arial'
+    ctx.fillText(String(S.score), W / 2, H * 0.46)
+    ctx.fillStyle = '#9fb3c9'
+    ctx.font = '700 ' + (16 * dpr) + 'px system-ui'
+    ctx.fillText('очков · попаданий ' + S.baskets + ' из ' + S.shots, W / 2, H * 0.52)
+    ctx.fillStyle = S.score >= S.best && S.score > 0 ? '#cbff65' : '#8fa4bb'
+    ctx.fillText(S.score >= S.best && S.score > 0 ? 'это новый лучший результат' : 'лучший результат ' + S.best, W / 2, H * 0.58)
+    ctx.restore()
+  }
+
+  function draw(dt) {
+    if (!ctx) return
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    ctx.clearRect(0, 0, CAM.w, CAM.h)
+    if (S.shake > 0) {
+      const a = S.shake * dpr * 0.5
+      ctx.setTransform(1, 0, 0, 1, (Math.random() - 0.5) * a, (Math.random() - 0.5) * a)
+    }
+    drawStatic()
+    drawTrail()
+    drawHands()
+    if (ball.live || S.mode === 'aim') drawBall()
+    drawAim()
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    drawHUD()
+    if (S.mode === 'over') drawEnd()
+  }
+
+  /* ── 7. Слой игры: разметка и обработка ввода ───────────────────────────── */
+  let root = null, stage = null, raf = 0, prevT = 0, dragging = false, drag0 = null, audioWarmed = false
+
+  function shell() {
+    const d = document.createElement('div')
+    d.id = 'hp'
+    d.hidden = true
+    d.innerHTML = '<div class="hp-bar"><b>ВИНТ</b><i>Баскетбол</i>' +
+      '<div class="hp-actions"><button class="btn" data-hp="again">Заново</button>' +
+      '<button class="btn" data-hp="close">Выйти в тур</button></div></div>' +
+      '<div class="hp-stage"><canvas aria-label="Баскетбольная площадка"></canvas>' +
+      '<div class="hp-tip">Потяните мяч вверх и отпустите · Esc — выйти</div></div>'
+    d.addEventListener('click', (e) => {
+      const b = e.target.closest ? e.target.closest('[data-hp]') : null
+      if (!b) return
+      if (b.dataset.hp === 'close') closeGame()
+      else { resetRound(); }
+    })
+    document.body.appendChild(d)
+    return d
+  }
+
+  function openGame() {
+    if (!root || api.open) return
+    if (document.body.classList.contains('club-open')) return
+    api.open = true; api.busy = true
+    document.body.classList.add('hoop-open')
+    root.hidden = false
+    cv = root.querySelector('canvas')
+    ctx = cv.getContext('2d')
+    resize()
+    resetRound()
+    sfx('jump')
+    prevT = 0
+    const loop = (t) => {
+      if (!api.open) return
+      raf = requestAnimationFrame(loop)
+      if (!prevT) prevT = t
+      const dt = Math.min(0.05, (t - prevT) / 1000)
+      prevT = t
+      tick(dt)
+      draw(dt)
+    }
+    raf = requestAnimationFrame(loop)
+    try { ac() && AC.resume && AC.resume() } catch (e) {}
+  }
+
+  function closeGame() {
+    if (!api.open) return
+    api.open = false; api.busy = false
+    document.body.classList.remove('hoop-open')
+    if (raf) cancelAnimationFrame(raf)
+    raf = 0
+    if (root) root.hidden = true
+    api.cool(0.4)
+    if (cv) { cv.width = 2; cv.height = 2 }
+  }
+  api.play = openGame
+  api.close = closeGame
+  api.reset = resetRound
+  api.state = () => ({
+    mode: S.mode, score: S.score, time: Math.round(S.t), baskets: S.baskets, shots: S.shots,
+    streak: S.streak, best: S.best, ball: { x: ball.p.x, y: ball.p.y, z: ball.p.z }, live: !!ball.live
+  })
+  api.throw = (drag) => throwFrom(drag)
+  api.project = (p) => project(p, CAM)
+  api.cam = CAM
+  api.advance = function (sec) {
+    let left = Math.min(120, sec)
+    while (left > 0) { tick(1 / 120); left -= 1 / 120 }
+    return api.state()
+  }
+  /* ── 8. Ввод: потянуть мяч и отпустить ──────────────────────────────────── */
+  function localPoint(e) {
+    const r = cv.getBoundingClientRect()
+    return { x: (e.clientX - r.left) * (cv.width / r.width), y: (e.clientY - r.top) * (cv.height / r.height) }
+  }
+  function startDrag(e) {
+    if (S.mode !== 'aim' || !cv) return
+    if (!audioWarmed) { audioWarmed = true; try { ac() } catch (err) {} }
+    dragging = true
+    drag0 = localPoint(e)
+    S.aim = { dx: 0, dy: 0, from: drag0, to: drag0 }
+    try { cv.setPointerCapture(e.pointerId) } catch (err) {}
+    e.preventDefault()
+  }
+  function moveDrag(e) {
+    if (!dragging) return
+    const p = localPoint(e)
+    S.aim = { dx: p.x - drag0.x, dy: p.y - drag0.y, from: drag0, to: p }
+    e.preventDefault()
+  }
+  function endDrag(e) {
+    if (!dragging) return
+    dragging = false
+    const a = S.aim
+    S.aim = null
+    if (a) throwFrom(a)
+    e.preventDefault()
+  }
+
+  /* ── 9. CSS ─────────────────────────────────────────────────────────────── */
+  const CSS = `
+#hpscene{position:fixed;z-index:4;display:none;pointer-events:none;image-rendering:auto}
+#hpmark{position:fixed;z-index:6;left:0;top:0;width:13px;height:13px;margin:-6.5px 0 0 -6.5px;border-radius:50%;background:#cbff65;box-shadow:0 0 0 5px #cbff6533,0 0 20px #cbff65aa;opacity:0;transition:opacity .25s;pointer-events:none}
+#hpmark.on{opacity:.92;animation:hppulse 2s ease-in-out infinite}
+@keyframes hppulse{0%,100%{transform:scale(1)}50%{transform:scale(1.5)}}
+#hpcta{position:fixed;z-index:7;left:0;top:0;transform:translate(-50%,-50%) scale(.72);transform-origin:50% 50%;border:1px solid #cbff6580;background:#0d1726ee;color:#eaf2ff;border-radius:999px;display:flex;align-items:center;gap:8px;padding:8px 15px 8px 11px;font:800 13px system-ui;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .16s,transform .16s,background .16s,color .16s;backdrop-filter:blur(9px);white-space:nowrap;box-shadow:0 12px 34px #0007}
+#hpcta.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%) scale(1)}
+#hpcta:hover{background:#cbff65;color:#0b1220;border-color:#cbff65}
+#hpcta svg{width:18px;height:18px;flex:none}
+body.club-open #hpcta,body.club-open #hpmark,body.arena-open #hpcta,body.arena-open #hpmark,body.hoop-open #hpcta,body.hoop-open #hpmark,body.host #hpcta,body.host #hpmark{opacity:0!important;pointer-events:none!important}
+#hp{position:fixed;inset:0;z-index:22;display:flex;flex-direction:column;background:#070d16;color:#eaf2ff}
+#hp[hidden]{display:none}
+.hp-bar{display:flex;align-items:center;gap:12px;flex:none;padding:9px 14px;background:#0d1726;border-bottom:1px solid #ffffff14}
+.hp-bar b{font:italic 900 17px Arial;color:#cbff65;letter-spacing:1px;white-space:nowrap}
+.hp-bar i{font:800 15px system-ui;color:#dbe8f8;font-style:normal;letter-spacing:1px}
+.hp-actions{margin-left:auto;display:flex;gap:6px}
+.hp-stage{position:relative;flex:1;min-height:0}
+.hp-stage canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+.hp-tip{position:absolute;left:0;right:0;bottom:10px;text-align:center;pointer-events:none;font:600 12px system-ui;color:#7f93aa}
+body.hoop-open section,body.hoop-open header,body.hoop-open #dock,body.hoop-open #tools,body.hoop-open #talk,body.hoop-open #go,body.hoop-open #stick,body.hoop-open #hint,body.hoop-open #pin{visibility:hidden}
+@media(max-width:620px){.hp-bar b{font-size:14px;letter-spacing:.4px}.hp-bar i{font-size:13px}.hp-actions .btn{padding:6px 9px;font-size:12px}.hp-tip{font-size:11px}}
+`
+
+  /* ── 10. Старт ──────────────────────────────────────────────────────────── */
+  if (typeof document !== 'undefined' && document.getElementById && document.body) {
+    boot()
+    root = shell()
+    stage = root.querySelector('.hp-stage')
+    const canvas = root.querySelector('canvas')
+    canvas.addEventListener('pointerdown', startDrag)
+    canvas.addEventListener('pointermove', moveDrag)
+    canvas.addEventListener('pointerup', endDrag)
+    canvas.addEventListener('pointercancel', () => { dragging = false; S.aim = null })
+    window.addEventListener('resize', () => { if (api.open) resize() })
+    window.addEventListener('keydown', (e) => {
+      if (!api.open) return
+      if (e.key === 'Escape') { closeGame(); return }
+      if (e.code === 'Space') { e.preventDefault(); if (S.mode === 'over') resetRound() }
+    })
+  }
+
+  return api
+})()
+if (typeof window !== 'undefined') window.VINT_HOOP = HOOP
 
 const surface=$('#world'),mode=$('#switch'),places=$('#places'),hint=$('#hint'),stick=$('#stick'),key=new Set()
 /* Кнопка «Перейти к туру» в центре панорамы: показывает, что 3D ещё грузится,
@@ -3244,6 +4347,7 @@ function enter(i){
 function leave(){
  walking=false;cancelAnimationFrame(raf);key.clear();document.body.classList.remove('walking')
  if(TT&&TT.hide)TT.hide()
+ if(HOOP&&HOOP.hide)HOOP.hide()
  if(document.pointerLockElement===surface)document.exitPointerLock()
  if(!mode.disabled)mark('Ходить',true);else mode.textContent='Ходить';go(current===2?2:[1,3,6].includes(current)?1:0)
 }
@@ -3251,7 +4355,7 @@ function loop(now){
  if(!walking)return
  raf=requestAnimationFrame(loop)
  let dt=Math.min(.045,(now-prev)/1000);prev=now
- if(TT&&TT.busy){dirty=true;return}
+ if(TT&&TT.busy||HOOP&&HOOP.busy){dirty=true;return}
  if(!box.hidden){key.clear();return}
  const down=(a,b)=>Number(key.has(a)||key.has(b))
  let f=down('KeyW','ArrowUp')-down('KeyS','ArrowDown')-joyY
@@ -3266,6 +4370,7 @@ function loop(now){
  const h=1.56+(floorAt(px,py)-100)/50
  if(Math.abs(eye-h)>.001){eye+=(h-eye)*(1-Math.exp(-dt*17));dirty=true}
  if(TT&&TT.frame)TT.frame({px:px,py:py,eye:eye,angle:angle,tilt:tilt,aspect:surface.width/Math.max(1,surface.height),w:innerWidth,h:innerHeight})
+ if(HOOP&&HOOP.frame)HOOP.frame({px:px,py:py,eye:eye,angle:angle,tilt:tilt,aspect:surface.width/Math.max(1,surface.height),w:innerWidth,h:innerHeight})
  if(dirty){dirty=false;engine()}
 }
 function look(dx,dy){
@@ -3286,7 +4391,7 @@ stick.onpointermove=e=>{
 function reset(){key.clear();joyX=joyY=0;stick.firstElementChild.style.transform=''}
 stick.onlostpointercapture=reset;window.addEventListener('blur',reset)
 window.addEventListener('keydown',e=>{
- if(TT&&TT.busy)return
+ if(TT&&TT.busy||HOOP&&HOOP.busy)return
  if(!walking||e.metaKey||e.ctrlKey||e.altKey||!box.hidden||document.body.classList.contains('club-open'))return
  if(e.code==='KeyF'&&current<3&&!e.repeat){if(lock)document.exitPointerLock();room=current;talk(people[current][0]);return}
  if(/^(Key[WASDQE]|Arrow.*|Shift.*)$/.test(e.code)){e.preventDefault();key.add(e.code)}
