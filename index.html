@@ -1078,20 +1078,27 @@ let x,y;for(const surface of [c,$("#backup")]){surface.onpointerdown=e=>{surface
     let ro = null;
     const onDbl = () => reset();
 
-    img = new Image();
-    img.onload = () => {
-      if (dead) return;
-      upload();
-      host.classList.remove('pano-load');
-      resize();
-      invalidate();
-    };
-    img.onerror = () => {
-      if (dead) return;
-      host.classList.remove('pano-load');
-      host.classList.add('pano-error');
-    };
-    img.src = src;
+    /* Смена кадра без пересборки холста: старый кадр остаётся на экране, пока
+       не загрузится новый, — при листании панорам нет чёрной вспышки. */
+    function load(next) {
+      const im = new Image();
+      im.onload = () => {
+        if (dead) return;
+        img = im;
+        upload();
+        host.classList.remove('pano-load');
+        host.classList.remove('pano-error');
+        resize();
+        invalidate();
+      };
+      im.onerror = () => {
+        if (dead) return;
+        host.classList.remove('pano-load');
+        host.classList.add('pano-error');
+      };
+      im.src = next;
+    }
+    load(src);
 
     cv.addEventListener('pointerdown', onDown);
     cv.addEventListener('pointermove', onMove);
@@ -1131,7 +1138,16 @@ let x,y;for(const surface of [c,$("#backup")]){surface.onpointerdown=e=>{surface
       host.classList.remove('pano-load');
     }
 
-    return { destroy, reset, setView, state, paint, resize, canvas: cv, zoomIn: () => { view.fov = clamp(view.fov * 0.85, MIN_FOV, MAX_FOV); paint(); }, zoomOut: () => { view.fov = clamp(view.fov / 0.85, MIN_FOV, MAX_FOV); paint(); } };
+    /* Другая панорама в том же холсте: подпись и кадр меняются, вид сбрасывается. */
+    function setSource(next, label) {
+      if (label) cv.setAttribute('aria-label', label);
+      if (!next || next === src) return;
+      src = next;
+      reset();
+      load(next);
+    }
+
+    return { destroy, reset, setView, state, paint, resize, setSource, canvas: cv, zoomIn: () => { view.fov = clamp(view.fov * 0.85, MIN_FOV, MAX_FOV); paint(); }, zoomOut: () => { view.fov = clamp(view.fov / 0.85, MIN_FOV, MAX_FOV); paint(); } };
   }
 
   const api = { version: '1.0', mount, dir, uv, DEG, MIN_FOV, MAX_FOV, MAX_PITCH, FOV0, _test: { dir, uv } };
@@ -2117,8 +2133,13 @@ let x,y;for(const surface of [c,$("#backup")]){surface.onpointerdown=e=>{surface
     });
     const cnt = side.parentElement && side.parentElement.querySelector('.pano-count b');
     if (cnt) cnt.textContent = String(i + 1);
-    panoDestroy();
-    if (window.VINT360) panoApi = window.VINT360.mount(box, it.src, { label: 'Панорама 360°: ' + it.name, onStep: panoStep });
+    /* Тот же холст: новый кадр подгружается поверх старого, без чёрной вспышки. */
+    const label = 'Панорама 360°: ' + it.name;
+    if (panoApi && panoApi.setSource && panoApi.canvas && panoApi.canvas.parentNode === box) panoApi.setSource(it.src, label);
+    else {
+      panoDestroy();
+      if (window.VINT360) panoApi = window.VINT360.mount(box, it.src, { label: label, onStep: panoStep });
+    }
     panoScroll(i);
     const note = document.getElementById('panoNote');
     if (note) note.innerHTML = panoNote(it);
