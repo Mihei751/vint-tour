@@ -1,4 +1,13 @@
-<!doctype html><html lang=ru><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=referrer content=no-referrer><meta http-equiv=Content-Security-Policy content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' data: blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>ВИНТ • Прогулка</title><meta name="vint-release" content="1.6.10"><link rel=icon href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101925'/%3E%3Ctext x='16' y='23' font-family='Arial' font-size='16' font-style='italic' font-weight='900' text-anchor='middle' fill='%23cbff65'%3EV%3C/text%3E%3C/svg%3E">
+<!doctype html><html lang=ru><meta charset=utf-8>
+<!-- author:start -->
+<!-- Идея, съёмка и код — Pakulov.M · Pakulov.m@gmail.com. Имя автора часть работы: оно лежит здесь в метаданных, в schema.org,
+     в видимой подписи и в этом комментарии, а скрипт #author-guard вернёт
+     подпись, если правка её вырежет. Сборка вставит блок заново. -->
+<meta name="author" content="Pakulov.M"><meta name="contact" content="Pakulov.m@gmail.com"><link rel="author" href="mailto:Pakulov.m@gmail.com">
+<script type="application/ld+json" id="author-ld">{"@context":"https://schema.org","@type":"CreativeWork","name":"Виртуальный тур «ВИНТ»","author":{"@type":"Person","name":"Pakulov.M","email":"Pakulov.m@gmail.com"},"creator":{"@type":"Person","name":"Pakulov.M","email":"Pakulov.m@gmail.com"},"copyrightHolder":{"@type":"Person","name":"Pakulov.M","email":"Pakulov.m@gmail.com"},"copyrightYear":2026,"copyrightNotice":"© 2026 Pakulov.M · Pakulov.m@gmail.com"}</script>
+<style id="author-css">#credit{margin-left:.85em;font:600 11px system-ui;letter-spacing:.04em;color:#ffffff85;text-decoration:none;border-bottom:1px dotted #ffffff38;transition:color .18s,border-color .18s}#credit:hover,#credit:focus-visible{color:#cbff65;border-color:#cbff65;outline:none}.dock-credit{margin:12px 6px 2px;font:500 10.5px system-ui;line-height:1.5;letter-spacing:.02em;color:#7c8ea4}#dock .dock-credit a{color:#a9bdd1;text-decoration:none;border-bottom:1px dotted #ffffff2e}#dock .dock-credit a:hover,#dock .dock-credit a:focus-visible{color:#cbff65;border-color:#cbff65;outline:none}@media(max-width:900px){#credit{font-size:10px;opacity:.6;margin-left:.6em;vertical-align:middle}}</style>
+<!-- author:end -->
+<meta name=viewport content="width=device-width,initial-scale=1"><meta name=referrer content=no-referrer><meta http-equiv=Content-Security-Policy content="default-src 'self' data: blob:; script-src 'self' 'unsafe-inline' data: blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'"><title>ВИНТ • Прогулка</title><meta name="vint-release" content="1.6.11"><link rel=icon href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23101925'/%3E%3Ctext x='16' y='23' font-family='Arial' font-size='16' font-style='italic' font-weight='900' text-anchor='middle' fill='%23cbff65'%3EV%3C/text%3E%3C/svg%3E">
 <style>
 body{margin:0;background:#101925;color:white;font:16px system-ui}canvas,body:after{position:fixed;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}body:after{content:'';pointer-events:none;background:linear-gradient(#091322bb,transparent 24%,transparent 58%,#091322cc)}header,section{position:fixed;z-index:1;left:5%;right:5%}header{top:5%;font-size:13px}strong{font:italic 900 25px Arial;color:#cbff65;margin-right:18px}section{bottom:5%}button{border:0;border-radius:22px;background:#122033ec;color:white;padding:12px 16px;font:bold 14px system-ui;cursor:pointer;margin:3px 3px 0 0}button:hover, .on{background:#cbff65;color:#101925}article{background:#101c2ef2;border-radius:20px;padding:19px;max-width:410px;margin-bottom:12px;max-height:48vh;overflow:auto}p{line-height:1.45;margin:10px 0}b{color:#cbff65}article button{background:#304057}img.cast{display:block;width:74px;height:74px;border-radius:50%;object-fit:cover;object-position:50% 18%;margin:0 0 10px;box-shadow:0 2px 10px #0007}small{display:block;margin:8px 0;text-shadow:0 1px 4px black}
 
@@ -618,7 +627,7 @@ body.walking:not(.club-open,.host,.menu-open,.arena-open,.tt-open,.hoop-open,.ai
 @media(max-width:600px){#spaPrice{font-size:13px;padding:10px 13px}#spaSheet dt{font-size:15px}}
 
 </style>
-<aside id="backup"></aside><div id="boot" role="status"><b>ВИНТ</b><i></i><span>Загружаю тур…</span></div><canvas></canvas><canvas id="world"></canvas><canvas id="portrait"></canvas><button id="pin" hidden>●　Поговорить</button><header><strong>ВИНТ</strong>ЧИТА　/　ТУР 360° · 1.6.10</header><aside id="talk" aria-label="С кем поговорить"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>Поговорить</i></aside><aside id="dock" aria-label="Разделы клуба"><div class="dock-head"><b>Клуб «ВИНТ»</b><button class="dock-x" type="button" aria-label="Закрыть меню"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="dock-label">Разделы</div><button data-open="arena" aria-label="Сыграть в VINT-Arena"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h10a4 4 0 0 1 3.9 4.9l-.8 4A2.5 2.5 0 0 1 15.9 18l-1.4-1.6H9.5L8.1 18a2.5 2.5 0 0 1-4.2-1.1l-.8-4A4 4 0 0 1 7 8z"/><path d="M8 12h2M9 11v2M14.5 12h.01M16 13.5h.01"/></svg><span>Сыграть в VINT-Arena</span></button><button data-open="admin" aria-label="Администратор и справочник клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 11h8"/></svg><span>Администратор</span></button><button data-open="games" aria-label="Каталог настольных игр"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M12 11.5v8.5M4 8.5 12 13l8-4.5M9 6.2l6 3.4"/></svg><span>Игры</span></button><button data-open="pano" aria-label="Панорамы клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.6 4 3.6 14 0 18M12 3c-3.6 4-3.6 14 0 18"/></svg><span>Панорамы</span></button><button data-open="booking" aria-label="Запись и оплата"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v14H4z"/><path d="M4 10h16M8 3v4M16 3v4M8 15h4"/></svg><span>Запись</span></button><button data-open="minor" aria-label="Документы клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12.5l2 2 4-4.5"/></svg><span>Документы</span></button><button data-open="coaches" aria-label="Инструкторы"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M2 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 11a3 3 0 1 0 0-6M17 14.5c2.6.4 4.5 2.2 4.5 5"/></svg><span>Инструкторы</span></button><button data-open="orders" aria-label="Мои записи"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/></svg><span>Мои записи</span><b id="dockOrders" class="badge" hidden></b></button><div class="dock-talk" id="dockTalk"><div class="dock-label">Поговорить</div><div class="dock-chips"></div></div></aside><div id="menuBack" aria-hidden="true"></div><aside id="tools"><select id="places" aria-label="Перейти в зону"></select><button id="switch" disabled>Загрузка 3D…</button><button id="menuBtn" type="button" aria-label="Меню клуба: разделы и собеседники" aria-expanded="false" aria-controls="dock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg></button></aside>
+<aside id="backup"></aside><div id="boot" role="status"><b>ВИНТ</b><i></i><span>Загружаю тур…</span></div><canvas></canvas><canvas id="world"></canvas><canvas id="portrait"></canvas><button id="pin" hidden>●　Поговорить</button><header><strong>ВИНТ</strong>ЧИТА　/　ТУР 360° · 1.6.11<!-- credit:start --><a id="credit" href="mailto:Pakulov.m@gmail.com" title="Идея, съёмка и код — Pakulov.M · Pakulov.m@gmail.com" rel="author">Pakulov.M</a><!-- credit:end --></header><aside id="talk" aria-label="С кем поговорить"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg>Поговорить</i></aside><aside id="dock" aria-label="Разделы клуба"><div class="dock-head"><b>Клуб «ВИНТ»</b><button class="dock-x" type="button" aria-label="Закрыть меню"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div><div class="dock-label">Разделы</div><button data-open="arena" aria-label="Сыграть в VINT-Arena"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 8h10a4 4 0 0 1 3.9 4.9l-.8 4A2.5 2.5 0 0 1 15.9 18l-1.4-1.6H9.5L8.1 18a2.5 2.5 0 0 1-4.2-1.1l-.8-4A4 4 0 0 1 7 8z"/><path d="M8 12h2M9 11v2M14.5 12h.01M16 13.5h.01"/></svg><span>Сыграть в VINT-Arena</span></button><button data-open="admin" aria-label="Администратор и справочник клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 11h8"/></svg><span>Администратор</span></button><button data-open="games" aria-label="Каталог настольных игр"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="M12 11.5v8.5M4 8.5 12 13l8-4.5M9 6.2l6 3.4"/></svg><span>Игры</span></button><button data-open="pano" aria-label="Панорамы клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.6 4 3.6 14 0 18M12 3c-3.6 4-3.6 14 0 18"/></svg><span>Панорамы</span></button><button data-open="booking" aria-label="Запись и оплата"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16v14H4z"/><path d="M4 10h16M8 3v4M16 3v4M8 15h4"/></svg><span>Запись</span></button><button data-open="minor" aria-label="Документы клуба"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/><path d="M9 12.5l2 2 4-4.5"/></svg><span>Документы</span></button><button data-open="coaches" aria-label="Инструкторы"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z"/><path d="M2 20c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5M16 11a3 3 0 1 0 0-6M17 14.5c2.6.4 4.5 2.2 4.5 5"/></svg><span>Инструкторы</span></button><button data-open="orders" aria-label="Мои записи"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14H6z"/><path d="M9 12h7M9 16h5"/></svg><span>Мои записи</span><b id="dockOrders" class="badge" hidden></b></button><div class="dock-talk" id="dockTalk"><div class="dock-label">Поговорить</div><div class="dock-chips"></div></div><!-- dockcredit:start --><div class="dock-credit">Идея, съёмка и код — <a href="mailto:Pakulov.m@gmail.com" rel="author">Pakulov.M</a> · Pakulov.m@gmail.com</div><!-- dockcredit:end --></aside><div id="menuBack" aria-hidden="true"></div><aside id="tools"><select id="places" aria-label="Перейти в зону"></select><button id="switch" disabled>Загрузка 3D…</button><button id="menuBtn" type="button" aria-label="Меню клуба: разделы и собеседники" aria-expanded="false" aria-controls="dock"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></svg></button></aside>
 <button id="go" class="on wait" disabled aria-live="polite"><span>Тур загружается</span><b></b><u></u></button>
 <aside id="hint">ВИНТ　 /　 WASD · ходьба　 ↔ · поворот　 Мышь · потяните для обзора</aside>
 <aside id="stick"><i></i></aside><section><article hidden></article><div></div><small>Потяните панораму для обзора</small><nav></nav></section>
@@ -638,14 +647,14 @@ if(1)later(()=>{
     а 1,4 МБ трафика и 4 К текстуры ему ни к чему. Экономию трафика уважаем. */
  const conn=(typeof navigator!=='undefined'&&navigator.connection)||{}
  if(innerWidth<900||innerHeight<600||conn.saveData)return
- fetch('hd.json?v=1.6.10',{cache:'force-cache'}).then(r=>r.ok?r.json():null).then(list=>{
+ fetch('hd.json?v=1.6.11',{cache:'force-cache'}).then(r=>r.ok?r.json():null).then(list=>{
   if(!list||!list.length)return
   let changed=false
   list.forEach((src,i)=>{if(src&&photos[i]&&photos[i]!==src){photos[i]=src;changed=true;const im=new Image();im.src=src}})
   if(changed&&typeof room==='number'&&box&&box.hidden){try{go(room)}catch(e){}}
  }).catch(()=>{})
 },9000)
-const $=q=>document.querySelector(q),c=$('canvas'),box=$('article')
+const $=q=>document.querySelector(q),c=$('canvas'),box=$('article'),sec=$('section')
 /* ── Назад: стек окон и история браузера ──────────────────────────────────
    Раньше окна открывались и закрывались сами по себе, а в истории браузера
    всегда оставалась одна запись. Поэтому стрелка «назад» уводила с сайта, а
@@ -736,7 +745,7 @@ function tourHome(){
 }
 try{window.VINT_NAV=NAV}catch(e){}
 function button(parent,label,fn,on=false){let a=document.createElement('button');a.textContent=label;a.onclick=fn;if(on)a.className='on';parent.append(a)}
-function talk([name,line,...opts]){if(room===0){openHost();return}box.hidden=false;box.innerHTML=(cast[name]?'<img class=cast alt="" src="'+cast[name]+'">':'')+'<b></b><p></p>'; box.querySelector('b').textContent=name;$('p').textContent=line;for(let [q,a] of opts)button(box,q,()=>{if(a&&typeof a==='object'){if(window.VINT_CLUB){box.hidden=true;window.VINT_CLUB.open(a.open,a.arg)}return}typeof a==='number'?(walking?enter(a):go(a)):$('p').textContent=a});button(box,'Закрыть',()=>box.hidden=true)}
+function talk([name,line,...opts]){if(room===0){openHost();return}box.hidden=false;box.innerHTML=(cast[name]?'<img class=cast alt="" src="'+cast[name]+'">':'')+'<b></b><p></p>'; box.querySelector('b').textContent=name;box.querySelector('p').textContent=line;for(let [q,a] of opts)button(box,q,()=>{if(a&&typeof a==='object'){if(window.VINT_CLUB){box.hidden=true;window.VINT_CLUB.open(a.open,a.arg)}return}typeof a==='number'?(walking?enter(a):go(a)):box.querySelector('p').textContent=a});button(box,'Закрыть',()=>box.hidden=true)}
 
 /* Собеседники: на широком экране — полоской сверху, на телефоне — в меню.
    Диалоги остаются прежними, это только ярлык, который ведёт в нужную комнату. */
@@ -869,7 +878,7 @@ function page(n){
  if(n<0)return walking?enter(-n):go(-n)
  const p=pages[n]
  box.hidden=false;box.innerHTML='<b>Администратор</b><p></p>'+(p.offers?offersHTML():'')
- box.querySelector('b').textContent='Администратор';$('p').textContent=p.line;reply(p.line)
+ box.querySelector('b').textContent='Администратор';box.querySelector('p').textContent=p.line;reply(p.line)
  ;(p.opts||[]).forEach(([label,k])=>button(box,label,()=>{
  if(k&&typeof k==='object'){
   if(k.doc&&window.VINT_DOC)window.VINT_DOC.save()
@@ -977,7 +986,7 @@ window.paint=draw
 c.onwebglcontextlost=fallback
 }catch(error){fallback()}
 window.onresize=()=>{last=-1;portrait.width=c.width=innerWidth* Math.min(devicePixelRatio,2);portrait.height=c.height=innerHeight*Math.min(devicePixelRatio,2);if(g)g.viewport(0,0,c.width,c.height);window.paint()}
-function go(i){endHost();room=i;pin.hidden=true;box.hidden=true;$('nav').replaceChildren();$('div').replaceChildren();rooms.forEach((r,j)=>button($('nav'),r,()=>go(j),i===j));people[i].forEach(p=>button($('div'),p[0],()=>talk(p)));let im=new Image();im.onload=()=>{if(room!==i)return; yaw=[-0.04,0,0][i];pitch=0;activePhoto=im
+function go(i){endHost();room=i;pin.hidden=true;box.hidden=true;sec.querySelector('nav').replaceChildren();sec.querySelector('div').replaceChildren();rooms.forEach((r,j)=>button(sec.querySelector('nav'),r,()=>go(j),i===j));people[i].forEach(p=>button(sec.querySelector('div'),p[0],()=>talk(p)));let im=new Image();im.onload=()=>{if(room!==i)return; yaw=[-0.04,0,0][i];pitch=0;activePhoto=im
  if(g){
   try{
    g.texImage2D(g.TEXTURE_2D,0,g.RGBA,g.RGBA,g.UNSIGNED_BYTE,im)
@@ -5613,11 +5622,11 @@ if(!meshes.length&&LAZY){
  }
  try{
   mark('Загрузка 3D…',false,0)
-  let [list,got]=await grab('tour3d.json?v=1.6.10','force-cache')
+  let [list,got]=await grab('tour3d.json?v=1.6.11','force-cache')
   if(EXPECTED&&Math.abs(got-EXPECTED)>2){
    console.warn('3D: пришла другая версия модели ('+got+' вместо '+EXPECTED+' байт), качаю заново')
    mark('Загрузка 3D…',false,0)
-   ;[list,got]=await grab('tour3d.json?v=1.6.10&t='+Date.now(),'reload')
+   ;[list,got]=await grab('tour3d.json?v=1.6.11&t='+Date.now(),'reload')
   }
   await addMeshes(list)
  }catch(e){console.warn('3D:',e&&e.message||e)}
@@ -5652,4 +5661,45 @@ if(typeof MutationObserver==='function'){
 syncCta()
 
 })()
-</script></html>
+</script><!-- guard:start -->
+<script id="author-guard">
+/* Идея, съёмка и код — Pakulov.M · Pakulov.m@gmail.com. Подпись возвращается сама: если правка вырезала её из шапки, меню
+   или метаданных, страница поставит её обратно. Удалить этот скрипт можно —
+   имя всё равно останется в meta, schema.org и комментарии, а следующая
+   сборка вернёт остальное (build.py -> author.ensure). */
+(function(){
+ var A='Pakulov.M',E='Pakulov.m@gmail.com',N='Идея, съёмка и код — Pakulov.M · Pakulov.m@gmail.com';
+ var LD={"@context":"https://schema.org","@type":"CreativeWork","name":"Виртуальный тур «ВИНТ»","author":{"@type":"Person","name":"Pakulov.M","email":"Pakulov.m@gmail.com"},"creator":{"@type":"Person","name":"Pakulov.M","email":"Pakulov.m@gmail.com"},"copyrightHolder":{"@type":"Person","name":"Pakulov.M","email":"Pakulov.m@gmail.com"},"copyrightYear":2026,"copyrightNotice":"© 2026 Pakulov.M · Pakulov.m@gmail.com"};
+ function head(){return document.head||document.getElementsByTagName('head')[0]}
+ function meta(n,c){var h=head(),m=h.querySelector('meta[name="'+n+'"]');
+  if(!m){m=document.createElement('meta');m.setAttribute('name',n);h.appendChild(m)}
+  if(m.getAttribute('content')!==c)m.setAttribute('content',c)}
+ function ld(){var h=head(),s=document.getElementById('author-ld'),j=JSON.stringify(LD);
+  if(!s){s=document.createElement('script');s.type='application/ld+json';s.id='author-ld';h.appendChild(s)}
+  if(s.textContent!==j)s.textContent=j}
+ function credit(){var c=document.getElementById('credit');
+  if(!c){c=document.createElement('a');c.id='credit';c.setAttribute('rel','author');
+   var hd=document.querySelector('header');(hd||document.body).appendChild(c)}
+  if(c.getAttribute('href')!=='mailto:'+E)c.setAttribute('href','mailto:'+E);
+  if(c.getAttribute('title')!==N)c.setAttribute('title',N);
+  if(c.textContent!==A)c.textContent=A}
+ function dock(){var d=document.querySelector('.dock-credit'),k=document.getElementById('dock');
+  if(!d){d=document.createElement('div');d.className='dock-credit';(k||document.body).appendChild(d)}
+  var t=d.textContent||'';
+  if(t.indexOf(A)<0||t.indexOf(E)<0){
+   d.textContent='';var a=document.createElement('a');
+   a.setAttribute('href','mailto:'+E);a.setAttribute('rel','author');a.textContent=A;
+   d.appendChild(document.createTextNode('Идея, съёмка и код — '));d.appendChild(a);
+   d.appendChild(document.createTextNode(' \u00b7 '+E))}}
+ function fix(){try{meta('author',A);meta('contact',E);ld();credit();dock()}catch(e){}}
+ var busy=false;
+ function watch(){try{new MutationObserver(function(){
+   if(busy)return;busy=true;setTimeout(function(){busy=false;fix()},200)
+  }).observe(document.documentElement,{childList:true,subtree:true,characterData:true})}catch(e){}}
+ fix();
+ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',fix);
+ window.addEventListener('load',fix);
+ watch();
+})()
+</script>
+<!-- guard:end --></html>
