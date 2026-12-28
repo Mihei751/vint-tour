@@ -1,6 +1,6 @@
 # Версия 1.6.9 · кнопка «назад» во всех окнах и массажный кабинет
 
-Выпуск 28 декабря 2026. Собран из этой папки, проверен девятнадцатью тестами и
+Выпуск 28 декабря 2026. Собран из этой папки, проверен двадцатью двумя тестами и
 браузером, выложен на <https://mihei751.github.io/vint-tour/>. Что именно изменилось,
 как проверялось и что осталось за владельцем — ниже.
 
@@ -158,7 +158,7 @@ site-lite/index.html ac917fea4b50cebdc88aad7db743eb14934ffbedeb408cc9300e9ec92e6
 портрет администратора закрывается кнопкой «Назад»; адрес страницы за весь прогон не
 меняется ни разу.
 
-Остальные восемнадцать тестов зелёные: `test.py`, `test_sports.py`, `test_club.py`,
+Остальные двадцать один файл тестов зелёный: `test.py`, `test_sports.py`, `test_club.py`,
 `test_visual.py`, `test_mirrors.py`, `test_official.py`, `test_pano.py`, `test_air.py`,
 `test_spa.py`, `test_spa_price.py`, `test_lite.py`, `test_table.py`, `test_hoop.py`,
 `test_doc.py`, `test_pano_web.py`, `test_pano_webkit.py`, `test_pano_pick.py`,
